@@ -18,6 +18,22 @@ Human (dashboard) write calls carry the Supabase Auth JWT.
 | GET | /audit | human | Log entries |
 | GET | /audit/verify | human | Runs verify_audit_chain() |
 
+## Gateway status codes (POST /gateway/execute)
+
+| HTTP | Meaning | `reason` values |
+|---|---|---|
+| 200 | Allowed and executed | none (`ok: true`) |
+| 202 | Waiting for a human | `pending_approval` (+ `approval_id`) |
+| 400 | Malformed request | `invalid_params` |
+| 401 | Passport problem | `invalid_or_expired_token`, `agent_revoked`, `passport_superseded` |
+| 403 | Policy denial | `action_not_permitted`, `exceeds_per_txn_limit`, `exceeds_daily_budget` |
+| 404 | Unknown product | `unknown_product` |
+| 500 | Failed closed | `internal_error` |
+
+Actions: `search_products {query}`, `check_budget {}`, `purchase {product_id, qty?}`.
+Params are strict: unknown keys (for example an agent-supplied `amount`) are rejected.
+Every request writes exactly one audit entry (allowed, blocked or pending).
+
 ## Gateway response shape
 
 ```json

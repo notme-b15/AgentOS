@@ -1,0 +1,90 @@
+/**
+ * AgentOS MCP server: the agent-native interface.
+ *
+ * Exposes the shop as MCP tools instead of a web page to scrape. Every tool call is
+ * forwarded to the AgentOS gateway with the agent's passport, so ALL enforcement
+ * (scopes, limits, approvals, audit) happens server-side, not here.
+ *
+ * Security notes:
+ *  - This process holds ONLY the passport and the gateway URL. It deliberately does not
+ *    load the repo's .env (which contains the Supabase service-role key).
+ *  - stdout is the MCP protocol channel. Log to stderr only.
+ */
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+const API_URL = process.env.API_URL ?? "http://localhost:4000";
+const PASSPORT = process.env.AGENT_PASSPORT;
+
+if (!PASSPORT) {
+  console.error("AGENT_PASSPORT is required (the signed passport issued to this agent).");
+  process.exit(1);
+}
+
+interface GatewayReply { ok?: boolean; reason?: string; [k: string]: unknown }
+
+async function gateway(action: string, params: Record<string, unknown>): Promise<GatewayReply> {
+  try {
+    const res = await fetch(`${API_URL}/gateway/execute`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${PASSPORT}` },
+      body: JSON.stringify({ action, params }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return (await res.json()) as GatewayReply;
+  } catch (e) {
+    return { ok: false, reason: "gateway_unreachable", detail: String(e) };
+  }
+}
+
+// A denial is returned as structured data the model can read and explain.
+// Only real failures are flagged isError; "pending_approval" is a normal outcome.
+function toResult(reply: GatewayReply) {
+  const failed = reply.ok !== true && reply.reason !== "pending_approval";
+  return { content: [{ type: "text" as const, text: JSON.stringify(reply) }], isError: failed };
+}
+
+const server = new McpServer({ name: "agentos-shop", version: "1.0.0" });
+
+server.registerTool(
+  "search_products",
+  {
+    title: "Search products",
+    description:
+      "Search the store catalog. Returns products with id, name, description and price " +
+      "(price_inr for reading, price_paise for exact). Use an empty query to list everything.",
+    inputSchema: { query: z.string().max(100).describe("Search words, e.g. 'keyboard'. Empty lists all.") },
+  },
+  async ({ query }) => toResult(await gateway("search_products", { query }))
+);
+
+server.registerTool(
+  "check_budget",
+  {
+    title: "Check budget",
+    description:
+      "Show this agent's spending limits and what is left today: daily budget, spent so far, " +
+      "remaining, the per-purchase limit, and the amount above which a human must approve.",
+    inputSchema: {},
+  },
+  async () => toResult(await gateway("check_budget", {}))
+);
+
+server.registerTool(
+  "purchase",
+  {
+    title: "Purchase a product",
+    description:
+      "Buy a product by id. The price is looked up by the store; you cannot set or change it. " +
+      "May be refused (limit, budget) or held for human approval. Read the result carefully.",
+    inputSchema: {
+      product_id: z.string().min(1).max(64).describe("Product id from search_products, e.g. 'p_keyboard'"),
+      qty: z.number().int().min(1).max(10).default(1).describe("Quantity, 1 to 10. Defaults to 1."),
+    },
+  },
+  async ({ product_id, qty }) => toResult(await gateway("purchase", { product_id, qty }))
+);
+
+await server.connect(new StdioServerTransport());
+console.error(`agentos-shop MCP server ready (gateway: ${API_URL})`);

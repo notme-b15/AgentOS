@@ -8,6 +8,7 @@ export const DENIAL_REASONS = {
   exceeds_per_txn_limit: "Amount is above the per-transaction limit",
   exceeds_daily_budget: "Amount would exceed the daily budget",
   pending_approval: "Human approval is required before this can run",
+  invalid_params: "Request parameters are missing, malformed or not allowed",
   unknown_product: "Product does not exist",
   internal_error: "Internal error (failed closed)",
 } as const;

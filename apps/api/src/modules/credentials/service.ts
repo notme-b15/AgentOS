@@ -68,7 +68,7 @@ export async function verifyPassport(token: string): Promise<PassportClaims> {
 
 export type AuthResult =
   | { ok: true; claims: PassportClaims }
-  | { ok: false; reason: DenialReason };
+  | { ok: false; reason: DenialReason; agentId?: string }; // agentId only when the signature verified
 
 /**
  * Steps 1 and 2 of the gateway pipeline (reused in Phase 3):
@@ -90,9 +90,9 @@ export async function authenticatePassport(token: string): Promise<AuthResult> {
     .eq("id", claims.sub)
     .maybeSingle();
 
-  if (error) return { ok: false, reason: "internal_error" };
-  if (!agent || agent.status !== "active") return { ok: false, reason: "agent_revoked" };
-  if (agent.token_version !== claims.ver) return { ok: false, reason: "passport_superseded" };
+  if (error) return { ok: false, reason: "internal_error", agentId: claims.sub };
+  if (!agent || agent.status !== "active") return { ok: false, reason: "agent_revoked", agentId: claims.sub };
+  if (agent.token_version !== claims.ver) return { ok: false, reason: "passport_superseded", agentId: claims.sub };
 
   return { ok: true, claims };
 }

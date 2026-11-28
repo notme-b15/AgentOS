@@ -14,6 +14,7 @@ const schema = z.object({
   PASSPORT_PRIVATE_KEY: z.string().min(50),
   PASSPORT_PUBLIC_KEY: z.string().min(50),
   API_PORT: z.coerce.number().default(4000),
+  MOCK_STORE_URL: z.string().url().default("http://localhost:4100"),
 });
 
 const parsed = schema.safeParse(process.env);

@@ -14,7 +14,11 @@
     "keys": "npm run keys -w @agentos/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:phase2": "npm run test:crypto -w @agentos/api && npm run test:db -w @agentos/api",
-    "try-it": "npm run try-it -w @agentos/api"
+    "try-it": "npm run try-it -w @agentos/api",
+    "test:phase3": "npm run test:gateway -w @agentos/api",
+    "try-gateway": "npm run try-gateway -w @agentos/api",
+    "agent": "npm run start -w @agentos/agent --",
+    "mcp": "npm run start -w @agentos/mcp-server"
   },
   "devDependencies": {
     "concurrently": "^9.0.1",

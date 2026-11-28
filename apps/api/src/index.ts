@@ -5,6 +5,9 @@ import { supabase } from "./supabase";
 import { errorHandler } from "./middleware/errors";
 import { agentsRouter } from "./modules/agents/routes";
 import { passportsRouter } from "./modules/credentials/routes";
+import { gatewayRouter } from "./gateway/routes";
+import { auditRouter } from "./modules/audit/routes";
+import { transactionsRouter } from "./modules/ledger/routes";
 
 const app = express();
 app.use(cors());
@@ -41,6 +44,9 @@ app.get("/health/db", async (_req, res) => {
 
 app.use("/agents", agentsRouter);       // human-facing (Supabase Auth JWT)
 app.use("/passports", passportsRouter); // passport introspection
+app.use("/gateway", gatewayRouter);     // agent-facing: the one enforcement point
+app.use("/audit", auditRouter);         // human-facing: log + integrity check
+app.use("/transactions", transactionsRouter);
 
 app.use(errorHandler);
 

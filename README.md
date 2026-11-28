@@ -70,3 +70,80 @@ npm run try-it           # end-to-end over HTTP (needs TEST_EMAIL / TEST_PASSWOR
 
 Test runs leave rows in the append-only audit log. Run `db/reset.sql` then `db/seed.sql`
 before your demo for a clean slate.
+
+## Phase 3: gateway pipeline and ledger
+
+**Run `db/005_ledger_helpers.sql` once in the SQL Editor** (adds `spent_today()` and makes the
+"daily" budget the Indian calendar day, resetting at midnight IST).
+
+`POST /gateway/execute` with `Authorization: Bearer <passport>` and `{ "action", "params" }` is the
+only door for agent actions. Order of checks (`apps/api/src/gateway/pipeline.ts`):
+
+1. Passport signature, expiry, claim shape (from the token)
+2. Agent active and token version current (the only per-request DB lookup)
+3. Action is in the passport's scopes (from the token)
+4. Parameters well-formed and allowed (strict: an agent cannot supply its own price)
+5. Spending policy from the token: per-purchase cap, daily budget, approval threshold
+6. Atomic budget reservation in SQL (per-agent lock)
+7. Execute (order placed at the mock store; reservation released if the store fails)
+8. One audit entry per request, hash-chained
+
+| Extra endpoints | Purpose |
+|---|---|
+| `GET /audit`, `GET /audit/verify` | Log and integrity check (human login) |
+| `GET /transactions` | Ledger (human login) |
+
+Purchases above the approval threshold create a `pending` row in `approvals` and return 202.
+The approve/deny flow arrives in Phase 6.
+
+### Phase 3 checkpoint
+
+```
+npm run dev              # api + mock store + dashboard
+npm run test:gateway     # in another terminal: full pipeline checks against your database
+npm run try-gateway      # the demo story over HTTP (needs TEST_EMAIL / TEST_PASSWORD)
+```
+
+## Phase 4: MCP server and AI agent
+
+| App | What it does |
+|---|---|
+| `apps/mcp-server` | MCP server exposing `search_products`, `check_budget`, `purchase`. Every call is forwarded to `/gateway/execute` with the agent's passport. Holds only the passport and gateway URL. |
+| `apps/agent` | Gemini tool-calling agent. Spawns the MCP server, converts its tools into Gemini function declarations, and runs the chat loop. |
+
+Setup: add `GEMINI_API_KEY` to `.env` (https://aistudio.google.com/apikey). Needs Node 20.6 or newer
+(the agent starts the MCP server with `node --import tsx`).
+
+```
+npm run dev                                   # api + store + dashboard
+npm run agent                                 # interactive chat
+npm run agent -- "buy a keyboard for 2000"    # one-shot
+```
+
+With no `AGENT_PASSPORT` set, the agent registers a fresh demo agent on every run (Rs 5,000 per
+purchase, Rs 15,000 per day, approval above Rs 4,000), so every run starts with a fresh budget.
+Set `AGENT_PASSPORT` to use a passport you issued yourself. Change the model with `GEMINI_MODEL`.
+
+Security notes: the agent process never loads the Supabase service-role key, and the MCP server
+only receives `AGENT_PASSPORT` and `API_URL`. Any MCP-capable client can use the same server:
+run `npx tsx apps/mcp-server/src/index.ts` from the repo root with `AGENT_PASSPORT` and `API_URL` set.
+
+## Phase 5: dashboard
+
+Sign in with the approver account you created in Supabase Auth (http://localhost:5173).
+
+| Page | What it shows |
+|---|---|
+| Overview | Today's allowed / blocked / awaiting-approval counts, spend, per-agent budget meters, recent activity, audit-chain integrity |
+| Agents | Register an agent (limits in rupees, permissions, passport lifetime). The passport is shown once in a modal |
+| Agent detail | Policy, budget meter, transactions, that agent's activity (`#/agents/<id>`) |
+| Live activity | Every gateway decision as it happens, green / red / amber, filter by decision or agent |
+| Approvals | Pending and decided approval requests (approve / deny buttons come in Phase 6) |
+| Audit log | Hash-chained entries, "Verify now" button, tampered row highlighted |
+
+How it works: the dashboard reads tables directly with your login (Row Level Security allows reads only).
+All writes (registering agents) go through the API with your session token. New audit entries arrive over
+Supabase Realtime; the other panels refresh when one arrives. If Realtime is not enabled the sidebar says
+"Polling" and the page refreshes every few seconds instead. Daily spend uses the Indian calendar day.
+
+Demo tip: open Live activity on a second screen, run `npm run agent`, and watch each decision appear.

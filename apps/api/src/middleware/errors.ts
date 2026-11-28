@@ -18,6 +18,9 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ZodError) {
     return res.status(400).json({ ok: false, error: "validation_failed", issues: err.flatten() });
   }
+  if ((err as { type?: string })?.type === "entity.parse.failed") {
+    return res.status(400).json({ ok: false, error: "invalid_json" });
+  }
   if (err instanceof HttpError) {
     return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
   }
