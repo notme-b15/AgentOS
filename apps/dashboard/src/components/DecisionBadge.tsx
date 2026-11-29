@@ -17,7 +17,7 @@ export function StatusBadge({ status }: { status: string }) {
   const style =
     status === "active" || status === "approved" ? STYLES.allowed
     : status === "revoked" || status === "denied" ? STYLES.blocked
-    : status === "pending" || status === "pending_approval" ? STYLES.pending
+    : status === "pending" || status === "processing" || status === "pending_approval" ? STYLES.pending
     : "bg-slate-500/15 text-slate-300 ring-slate-500/30";
   return (
     <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ring-1 ${style}`}>

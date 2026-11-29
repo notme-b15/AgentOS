@@ -11,6 +11,7 @@ const ACTION_LABEL: Record<string, string> = {
   policy_updated: "had its policy updated",
   passport_rotated: "got a new passport",
   agent_revoked: "was revoked",
+  alert: "triggered a repeated-denials alert",
 };
 
 export function FeedRow({ e, name }: { e: AuditRow; name: string }) {

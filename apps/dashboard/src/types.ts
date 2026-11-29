@@ -9,9 +9,11 @@ export interface ApprovalRow {
   action: string;
   params: { product_id?: string; qty?: number };
   amount: number | null;
-  status: "pending" | "approved" | "denied";
+  status: "pending" | "processing" | "approved" | "denied";
   decided_by: string | null;
   decided_at: string | null;
+  result: { order_id?: string; transaction_id?: string; [key: string]: unknown } | null;
+  note: string | null;
   created_at: string;
 }
 

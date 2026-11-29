@@ -15,6 +15,9 @@ const schema = z.object({
   PASSPORT_PUBLIC_KEY: z.string().min(50),
   API_PORT: z.coerce.number().default(4000),
   MOCK_STORE_URL: z.string().url().default("http://localhost:4100"),
+  DASHBOARD_ORIGIN: z.string().url().default("http://localhost:5173"),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_CURRENCY: z.string().regex(/^inr$/i).default("inr").transform((v) => v.toLowerCase()),
 });
 
 const parsed = schema.safeParse(process.env);

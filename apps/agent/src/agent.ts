@@ -1,4 +1,3 @@
-import { cfg } from "./config";
 import type { Content, Part } from "@google/genai";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Logger } from "./ui";
@@ -78,13 +77,6 @@ export async function runTurn(deps: AgentDeps, history: Content[], userText: str
 
     const cand = res.candidates?.[0];
     const content = cand?.content as Content | undefined;
-    if (cfg.debug) {
-      deps.log.info(
-        `[debug] step=${step} finishReason=${cand?.finishReason} ` +
-        `parts=${JSON.stringify(content?.parts?.map((p: any) => Object.keys(p)))} ` +
-        `feedback=${JSON.stringify(res.promptFeedback ?? null)}`
-      );
-    }
     // Only keep model turns that actually contain something
     if (content?.parts?.length) history.push(content);
 
@@ -96,7 +88,7 @@ export async function runTurn(deps: AgentDeps, history: Content[], userText: str
         history.push({ role: "user", parts: [{ text: "Please reply with a short plain-language answer." }] });
         continue;
       }
-      return `(no reply from the model; finishReason=${cand?.finishReason ?? "unknown"}. Set DEBUG_AGENT=1 in .env for details)`;
+      return `(no reply from the model; finishReason=${cand?.finishReason ?? "unknown"})`;
     }
 
     const parts: Part[] = [];

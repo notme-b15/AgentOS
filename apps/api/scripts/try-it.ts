@@ -45,23 +45,23 @@ const id = reg.json.agent.id as string;
 const passport = reg.json.passport as string;
 
 show("3. Verify the passport (expect valid, with limits inside)",
-  await call("POST", "/passports/verify", passport));
+  await call("POST", "/passports/verify", jwt, { passport }));
 
 const [h, p, s] = passport.split(".");
 const claims = JSON.parse(Buffer.from(p, "base64url").toString());
 claims.max_per_txn = 9_999_999_900;
 const forged = [h, Buffer.from(JSON.stringify(claims)).toString("base64url"), s].join(".");
-show("4. Verify a TAMPERED passport (expect 401)", await call("POST", "/passports/verify", forged));
+show("4. Verify a TAMPERED passport (expect 401)", await call("POST", "/passports/verify", jwt, { passport: forged }));
 
 const upd = await call("PUT", `/agents/${id}/policy`, jwt, { ...policy, max_per_txn: 300_000, approval_threshold: 200_000 });
 show("5. Lower the limit (expect new passport)", { ...upd, json: { ...upd.json, passport: "<hidden>" } });
 show("6. Old passport after the update (expect passport_superseded)",
-  await call("POST", "/passports/verify", passport));
+  await call("POST", "/passports/verify", jwt, { passport }));
 show("7. New passport (expect valid, max_per_txn 300000)",
-  await call("POST", "/passports/verify", upd.json.passport));
+  await call("POST", "/passports/verify", jwt, { passport: upd.json.passport }));
 
 show("8. Revoke the agent", await call("POST", `/agents/${id}/revoke`, jwt));
 show("9. New passport after revoke (expect agent_revoked)",
-  await call("POST", "/passports/verify", upd.json.passport));
+  await call("POST", "/passports/verify", jwt, { passport: upd.json.passport }));
 
 console.log("Done. Every step above is also in the audit log (db/Table Editor -> audit_log).");
