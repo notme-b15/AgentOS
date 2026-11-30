@@ -8,6 +8,8 @@ export function Approvals() {
   const { approvals, agents, spent } = useData();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const productName = (id: string) => id.replace(/^p_/, "").replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   const decide = async (id: string, decision: "approved" | "denied") => {
     if (decision === "approved") {
@@ -15,7 +17,7 @@ export function Approvals() {
       const agent = approval && agents.find((item) => item.id === approval.agent_id);
       const amount = approval?.amount == null ? "unknown amount" : formatINR(approval.amount);
       const budget = approval && agent?.policy
-        ? ` Budget used today: ${formatINR(spent[approval.agent_id] ?? 0)} of ${formatINR(agent.policy.daily_budget)}.`
+        ? ` Current total spend today (all approved purchases): ${formatINR(spent[approval.agent_id] ?? 0)} of ${formatINR(agent.policy.daily_budget)}.`
         : "";
       if (!window.confirm(`Approve ${amount} for ${agent?.name ?? "this agent"}?${budget} The purchase will execute immediately.`)) return;
     }
@@ -32,7 +34,7 @@ export function Approvals() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-bold">Approvals</h1>
-        <p className="text-sm text-slate-400">Review the purchase and current budget before deciding. Approved purchases execute immediately.</p>
+        <p className="text-sm text-slate-400">This list shows purchases that need your decision. Regular approved purchases appear in the agent’s transaction history. Approved requests execute immediately.</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
@@ -41,7 +43,7 @@ export function Approvals() {
             <tr>
               <th className="px-4 py-3">Requested</th><th className="px-4 py-3">Agent</th>
               <th className="px-4 py-3">Item</th><th className="px-4 py-3">Amount</th>
-              <th className="px-4 py-3">Budget used today</th><th className="px-4 py-3">Status / outcome</th>
+              <th className="px-4 py-3">Current spend today</th><th className="px-4 py-3">Status / outcome</th>
               <th className="px-4 py-3">Decision</th>
             </tr>
           </thead>
@@ -56,13 +58,17 @@ export function Approvals() {
               return (
                 <tr key={a.id}>
                   <td className="px-4 py-3 text-slate-400">{fmtDateTime(a.created_at)}</td>
-                  <td className="px-4 py-3">{agent?.name ?? a.agent_id}</td>
+                  <td className="px-4 py-3">
+                    <a href={`#/agents/${a.agent_id}`} className="text-sky-300 hover:underline">{agent?.name ?? a.agent_id}</a>
+                    {agent && <p className="mt-1 max-w-[140px] truncate font-mono text-[10px] text-slate-500" title={a.agent_id}>{a.agent_id}</p>}
+                  </td>
                   <td className="px-4 py-3 text-slate-300">
-                    {a.action} · {a.params.product_id ?? "?"}{(a.params.qty ?? 1) > 1 ? ` ×${a.params.qty}` : ""}
+                    {a.action} · {a.params.product_id ? productName(a.params.product_id) : "?"}{(a.params.qty ?? 1) > 1 ? ` ×${a.params.qty}` : ""}
                   </td>
                   <td className="px-4 py-3 tabular-nums">{a.amount != null ? formatINR(a.amount) : "—"}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">
-                    {formatINR(used)} used{agent?.policy ? ` of ${formatINR(agent.policy.daily_budget)}` : ""}
+                    <span>{formatINR(used)} total approved spend</span>
+                    {agent?.policy && <p className="mt-1 text-slate-500">of {formatINR(agent.policy.daily_budget)} daily budget</p>}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={a.status} />

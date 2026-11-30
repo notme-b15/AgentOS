@@ -143,8 +143,17 @@ try {
     purchases.filter((r) => r.decision === "allowed").length === 1 &&
     purchases.filter((r) => r.decision === "pending").length === 1);
   check("audit: every denial reason was recorded",
-    ["exceeds_per_txn_limit", "invalid_params", "unknown_product", "exceeds_daily_budget"].every((x) => reasons.has(x)),
+    ["exceeds_per_txn_limit", "invalid_params", "unknown_product"].every((x) => reasons.has(x)),
     [...reasons].join(", "));
+
+  // The daily-budget denials above belong to the separate `daily` test agent,
+  // not `shop`; verify that agent's audit records independently.
+  const { data: dailyRows } = await supabase.from("audit_log")
+    .select("action,reason").eq("agent_id", daily.agent.id);
+  const dailyPurchaseReasons = new Set((dailyRows ?? [])
+    .filter((r) => r.action === "purchase").map((r) => r.reason));
+  check("audit: daily-budget denials are recorded for the daily-budget agent",
+    dailyPurchaseReasons.has("exceeds_daily_budget"), [...dailyPurchaseReasons].join(", "));
 
   // ---- kill switch ----
   await revokeAgent(shop.agent.id, OWNER);

@@ -3,6 +3,37 @@
 A trust layer for AI agents: signed scoped passports, one enforcement gateway,
 human approvals, and a tamper-evident audit log.
 
+## Setup
+After cloning Repo Make a supabase project and and run all 5  queries first from 001 - 005 then run seed.sql and lastly 006th query.\
+Then add a new user in authentication section
+
+### Env Setup
+Get you supabase url from settings > Data API copy API URL remove everything after supabase.co and paste in in 
+" Supabase URL and Vite Supabase URL"\
+Next go to API keys section\
+SUPABASE_SERVICE_ROLE_KEY = Secret key\
+VITE_SUPABASE_ANON_KEY = Publishible key\
+Next Copy Your Email and password created during user creation and paste it in Test email and test password\
+Next are keys
+In a terminal paste command\
+`npm run keys`\
+And copy the two keys generated and paste them respectively.\
+For Gemini API Key Make acc in google ai studio and copy the api key from there
+
+## Testing
+First Terminal\
+`npm run dev`\
+You can check the whole dashboard from this next run test agent\
+`npm run try-gateway`\
+Tests to Perform\
+`npm run typecheck`\
+`npm run test:phase2`\
+`npm run test:phase3`\
+Check whole HTTP lifecycle\
+`npm run try-it`
+Check Injection Demo\
+`npm run demo:injection`
+
 ## Reset a demo database
 
 Only run this against a dedicated AgentOS demo Supabase project: it permanently removes
@@ -132,6 +163,8 @@ npm run agent -- "buy a keyboard for 2000"    # one-shot
 With no `AGENT_PASSPORT` set, the agent registers a fresh demo agent on every run (Rs 5,000 per
 purchase, Rs 15,000 per day, approval above Rs 4,000), so every run starts with a fresh budget.
 Set `AGENT_PASSPORT` to use a passport you issued yourself. Change the model with `GEMINI_MODEL`.
+For temporary overload or quota errors, optionally set `GEMINI_FALLBACK_MODEL` to a second
+model enabled for your AI Studio project; the agent tries it after short retries.
 
 Security notes: the agent process never loads the Supabase service-role key, and the MCP server
 only receives `AGENT_PASSPORT` and `API_URL`. Any MCP-capable client can use the same server:
