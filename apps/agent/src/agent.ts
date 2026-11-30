@@ -10,6 +10,7 @@ export interface ModelClient {
 export interface AgentDeps {
   ai: ModelClient;
   model: string;
+  fallbackModel?: string;
   mcp: Client;
   system: string;
   declarations: unknown[];
@@ -19,18 +20,27 @@ export interface AgentDeps {
 const MAX_STEPS = 8;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function canUseFallback(e: any): boolean {
+  const status = e?.status ?? e?.cause?.status;
+  const message = String(e?.message ?? "");
+  return status === 429 || status === 503 || /RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded/i.test(message);
+}
+
 async function withRetry<T>(fn: () => Promise<T>, log: Logger): Promise<T> {
-  const waits = [2000, 5000, 10000, 20000, 30000];
+  // Keep interactive requests responsive. Quota-exhausted 429s will not be
+  // repaired by a minute of retries; the caller reports the cause and next step.
+  const waits = [2000, 5000];
   for (let i = 0; ; i++) {
     try { return await fn(); }
     catch (e: any) {
       const msg = String(e?.message ?? "");
       const code = String(e?.cause?.code ?? e?.code ?? "");
       const network = /fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|socket hang up/i.test(`${msg} ${code}`);
-      const busy = e?.status === 429 || e?.status === 503 || network ||
+      const status = e?.status ?? e?.cause?.status;
+      const busy = status === 429 || status === 503 || network ||
         /overloaded|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(msg);
       if (!busy || i >= waits.length) throw e;
-      log.info(`Gemini is busy, retrying in ${waits[i] / 1000}s...`);
+      log.info(`Gemini is temporarily unavailable (HTTP ${status || "network"}); retry ${i + 1}/2 in ${waits[i] / 1000}s...`);
       await sleep(waits[i]);
     }
   }
@@ -63,17 +73,22 @@ export async function runTurn(deps: AgentDeps, history: Content[], userText: str
   let nudged = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await withRetry(
-      () => deps.ai.models.generateContent({
-        model: deps.model,
-        contents: history,
-        config: {
-          systemInstruction: deps.system,
-          tools: [{ functionDeclarations: deps.declarations }],
-        },
-      }),
-      deps.log
-    );
+    const generate = (model: string) => deps.ai.models.generateContent({
+      model,
+      contents: history,
+      config: {
+        systemInstruction: deps.system,
+        tools: [{ functionDeclarations: deps.declarations }],
+      },
+    });
+    let res;
+    try {
+      res = await withRetry(() => generate(deps.model), deps.log);
+    } catch (e) {
+      if (!deps.fallbackModel || deps.fallbackModel === deps.model || !canUseFallback(e)) throw e;
+      deps.log.info(`Primary model '${deps.model}' is unavailable; trying fallback '${deps.fallbackModel}'.`);
+      res = await withRetry(() => generate(deps.fallbackModel!), deps.log);
+    }
 
     const cand = res.candidates?.[0];
     const content = cand?.content as Content | undefined;

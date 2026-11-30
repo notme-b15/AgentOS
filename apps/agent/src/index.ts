@@ -24,13 +24,13 @@ async function main() {
   const mcp = await connectMcp(passport);
   const ai = new GoogleGenAI({ apiKey: cfg.geminiKey });
   const deps = {
-    ai, model: cfg.model, mcp: mcp.client, system: SYSTEM_PROMPT,
+    ai, model: cfg.model, fallbackModel: cfg.fallbackModel, mcp: mcp.client, system: SYSTEM_PROMPT,
     declarations: mcp.declarations, log: consoleLogger,
   };
   const history: Content[] = [];
 
   console.log(bold("\nAgentOS shopping agent"));
-  console.log(dim(`${banner}\nmodel: ${cfg.model}   tools: ${mcp.tools.map((t) => t.name).join(", ")}\n`));
+  console.log(dim(`${banner}\nmodel: ${cfg.model}${cfg.fallbackModel ? `   fallback: ${cfg.fallbackModel}` : ""}   tools: ${mcp.tools.map((t) => t.name).join(", ")}\n`));
 
   const ask = async (text: string) => {
   const before = history.length;
@@ -40,9 +40,14 @@ async function main() {
     // If the very first call failed, drop the unanswered message so the next turn starts clean
     if (history.length === before + 1) history.length = before;
     const code = e?.cause?.code ?? e?.code ?? "";
-    if (e?.status === 429 || e?.status === 503) {
-      console.error("\nGemini is overloaded or rate-limited right now (not a problem with your setup). Wait a minute and try again.\n");
-    } else if (/fetch failed/i.test(String(e?.message))) {
+    const status = e?.status ?? e?.cause?.status;
+    const detail = String(e?.message ?? e);
+    const networkFailure = /fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|socket hang up/i.test(`${detail} ${code}`);
+    if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(detail)) {
+      console.error(`\nGemini rejected the request because this project/model may have reached its quota. ${detail}\nCheck the selected project and model limits at https://aistudio.google.com/rate-limit. If its quota is exhausted, wait for the reset or use a model enabled for your project.\n`);
+    } else if (status === 503 || /overloaded|UNAVAILABLE/i.test(detail)) {
+      console.error(`\nGemini remained unavailable after two short retries. Try again later, or use npm run try-gateway for the no-Gemini demo.\n${detail}\n`);
+    } else if (networkFailure) {
       console.error(`\nNetwork error reaching Gemini (${code || "connection dropped"}). Check your internet or VPN and try again.\n`);
     } else {
       console.error(`\nModel call failed: ${e?.message ?? e}`);
