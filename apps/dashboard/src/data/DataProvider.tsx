@@ -14,6 +14,7 @@ interface DataState {
   live: boolean;                      // Realtime connected (otherwise we poll)
   version: number;                    // bumps on every refresh, for dependent effects
   error: string | null;
+  loading: boolean;
   integrity: Integrity;
   verify: () => Promise<void>;
   nameOf: (id: string | null) => string;
@@ -42,6 +43,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [live, setLive] = useState(false);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [integrity, setIntegrity] = useState<Integrity>({ valid: null, broken_at: null, checking: false });
   const liveRef = useRef(false);
 
@@ -60,7 +62,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from("approvals").select("*").order("created_at", { ascending: false }).limit(100),
     ]);
     const firstError = a.error ?? t.error ?? ap.error;
-    if (firstError) return setError(firstError.message);
+    if (firstError) {
+      setError(firstError.message);
+      setLoading(false);
+      return;
+    }
     setError(null);
     setAgents((a.data ?? []).map((r: any) => {
       const { policies, ...agent } = r;
@@ -71,6 +77,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSpent(sums);
     setApprovals((ap.data ?? []) as ApprovalRow[]);
     setVersion((v) => v + 1);
+    setLoading(false);
   }, []);
 
   const verify = useCallback(async () => {
@@ -123,7 +130,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <DataContext.Provider value={{ events, agents, spent, approvals, live, version, error, integrity, verify, nameOf }}>
+    <DataContext.Provider value={{ events, agents, spent, approvals, live, version, error, loading, integrity, verify, nameOf }}>
       {children}
     </DataContext.Provider>
   );

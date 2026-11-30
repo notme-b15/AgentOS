@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "naive-demo": "tsx scripts/naive-agent-demo.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

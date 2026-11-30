@@ -85,16 +85,18 @@ try {
     noScope.status === 403 && reasonOf(noScope) === "action_not_permitted");
 
   // ---- daily budget ----
+  const daily = await registerAgent(OWNER, { name: "Gateway Daily Budget Shopper", ...SHOP });
+  created.push(daily.agent.id);
   let allOk = true;
-  for (let i = 0; i < 4; i++) {
-    const r = await call(T, "purchase", { product_id: "p_keyboard" });
+  for (let i = 0; i < 5; i++) {
+    const r = await call(daily.passport, "purchase", { product_id: "p_keyboard" });
     if (r.status !== 200) allOk = false;
   }
   check("spending right up to the daily budget (Rs 15,000) is allowed", allOk);
-  const over = await call(T, "purchase", { product_id: "p_keyboard" });
+  const over = await call(daily.passport, "purchase", { product_id: "p_keyboard" });
   check("one purchase past the daily budget is BLOCKED: exceeds_daily_budget",
     over.status === 403 && reasonOf(over) === "exceeds_daily_budget", (over.body as any).detail);
-  const overHuman = await call(T, "purchase", { product_id: "p_headphones" });
+  const overHuman = await call(daily.passport, "purchase", { product_id: "p_headphones" });
   check("an unaffordable purchase is blocked instead of asking a human",
     reasonOf(overHuman) === "exceeds_daily_budget");
 
@@ -128,7 +130,7 @@ try {
   check("token with a raised limit is rejected", forgedRes.status === 401);
 
   // ---- ledger and audit consistency ----
-  const { data: txs } = await supabase.from("transactions").select("amount,status").eq("agent_id", shop.agent.id);
+  const { data: txs } = await supabase.from("transactions").select("amount,status").eq("agent_id", daily.agent.id);
   const approved = (txs ?? []).filter((t) => t.status === "approved");
   check("ledger: 5 approved transactions totalling Rs 15,000",
     approved.length === 5 && approved.reduce((n, t) => n + t.amount, 0) === 1_500_000);
@@ -137,8 +139,8 @@ try {
     .select("action,decision,reason").eq("agent_id", shop.agent.id);
   const purchases = (rows ?? []).filter((r) => r.action === "purchase");
   const reasons = new Set(purchases.map((r) => r.reason));
-  check("audit: 5 allowed and 1 pending purchase entries",
-    purchases.filter((r) => r.decision === "allowed").length === 5 &&
+  check("audit: allowed and pending purchase entries are recorded",
+    purchases.filter((r) => r.decision === "allowed").length === 1 &&
     purchases.filter((r) => r.decision === "pending").length === 1);
   check("audit: every denial reason was recorded",
     ["exceeds_per_txn_limit", "invalid_params", "unknown_product", "exceeds_daily_budget"].every((x) => reasons.has(x)),

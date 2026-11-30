@@ -12,7 +12,8 @@
     "test:db": "tsx scripts/test-db.ts",
     "try-it": "tsx scripts/try-it.ts",
     "test:gateway": "tsx scripts/test-gateway.ts",
-    "try-gateway": "tsx scripts/try-gateway.ts"
+    "try-gateway": "tsx scripts/try-gateway.ts",
+    "injection-demo": "tsx scripts/injection-demo.ts"
   },
   "dependencies": {
     "@agentos/shared": "*",

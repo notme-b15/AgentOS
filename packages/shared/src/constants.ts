@@ -7,6 +7,8 @@ export const DENIAL_REASONS = {
   action_not_permitted: "Action is not in the passport's scopes",
   exceeds_per_txn_limit: "Amount is above the per-transaction limit",
   exceeds_daily_budget: "Amount would exceed the daily budget",
+  rate_limited: "Too many requests in a short period",
+  payment_failed: "Test payment could not be completed",
   pending_approval: "Human approval is required before this can run",
   invalid_params: "Request parameters are missing, malformed or not allowed",
   unknown_product: "Product does not exist",
