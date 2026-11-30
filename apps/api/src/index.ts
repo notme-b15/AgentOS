@@ -2,17 +2,15 @@ import express from "express";
 import cors from "cors";
 import { config } from "./config";
 import { supabase } from "./supabase";
-import { asyncHandler, errorHandler } from "./middleware/errors";
+import { errorHandler } from "./middleware/errors";
 import { agentsRouter } from "./modules/agents/routes";
+import { passportsRouter } from "./modules/credentials/routes";
 import { gatewayRouter } from "./gateway/routes";
 import { auditRouter } from "./modules/audit/routes";
 import { transactionsRouter } from "./modules/ledger/routes";
-import { approvalsRouter } from "./modules/approvals/routes";
-import { requireHuman } from "./middleware/humanAuth";
-import { passportsRouter } from "./modules/credentials/routes";
 
 const app = express();
-app.use(cors({ origin: config.DASHBOARD_ORIGIN }));
+app.use(cors());
 app.use(express.json());
 
 // Process is alive
@@ -21,7 +19,7 @@ app.get("/health", (_req, res) => {
 });
 
 // Database + SQL functions reachable (remove or protect before the demo)
-app.get("/health/db", requireHuman, asyncHandler(async (_req, res) => {
+app.get("/health/db", async (_req, res) => {
   const agents = await supabase.from("agents").select("id", { count: "exact" }).limit(1);
   if (agents.error) {
     return res.status(500).json({
@@ -42,14 +40,13 @@ app.get("/health/db", requireHuman, asyncHandler(async (_req, res) => {
     });
   }
   res.json({ ok: true, agents: agents.count, audit_chain: chain.data });
-}));
+});
 
 app.use("/agents", agentsRouter);       // human-facing (Supabase Auth JWT)
-app.use("/passports", passportsRouter); // human-only passport diagnostic
+app.use("/passports", passportsRouter); // passport introspection
 app.use("/gateway", gatewayRouter);     // agent-facing: the one enforcement point
 app.use("/audit", auditRouter);         // human-facing: log + integrity check
 app.use("/transactions", transactionsRouter);
-app.use("/approvals", approvalsRouter);
 
 app.use(errorHandler);
 

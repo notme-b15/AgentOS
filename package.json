@@ -17,8 +17,6 @@
     "try-it": "npm run try-it -w @agentos/api",
     "test:phase3": "npm run test:gateway -w @agentos/api",
     "try-gateway": "npm run try-gateway -w @agentos/api",
-    "demo:injection": "npm run injection-demo -w @agentos/api",
-    "demo:naive": "npm run naive-demo -w @agentos/agent",
     "agent": "npm run start -w @agentos/agent --",
     "mcp": "npm run start -w @agentos/mcp-server"
   },

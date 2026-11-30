@@ -16,8 +16,6 @@ export function Overview() {
   const count = (d: string) => gateway.filter((e) => e.decision === d).length;
   const totalSpent = Object.values(spent).reduce((n, v) => n + v, 0);
   const pending = approvals.filter((a) => a.status === "pending").length;
-  const recentAlert = events.find((e) => e.action === "alert" && e.reason === "repeated_denials" &&
-    Date.now() - new Date(e.created_at).getTime() <= 10 * 60 * 1000);
 
   return (
     <div className="space-y-8">
@@ -28,11 +26,6 @@ export function Overview() {
         </div>
         <IntegrityBadge />
       </div>
-
-      {recentAlert && <div role="alert" className="rounded-xl border border-red-500/50 bg-red-950/60 p-4 text-sm text-red-100">
-        <p className="font-semibold">Repeated denials detected</p>
-        <p className="mt-1 text-red-200">{nameOf(recentAlert.agent_id)} had {Number(recentAlert.payload?.blocked_count ?? 3)} blocked requests within one minute.</p>
-      </div>}
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard label="Active agents" value={agents.filter((a) => a.status === "active").length}

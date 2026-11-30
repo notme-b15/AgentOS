@@ -3,13 +3,6 @@
 A trust layer for AI agents: signed scoped passports, one enforcement gateway,
 human approvals, and a tamper-evident audit log.
 
-## Reset a demo database
-
-Only run this against a dedicated AgentOS demo Supabase project: it permanently removes
-all agents, policies, transactions, approvals and audit entries in that project. In the
-Supabase SQL Editor, run `db/reset.sql`, then run `db/seed.sql` once. For a fresh project,
-skip reset and run the SQL files below in order.
-
 ## Repo layout
 
 | Path | What it is |
@@ -26,8 +19,7 @@ skip reset and run the SQL files below in order.
 1. Create a project at https://supabase.com (region: Mumbai / ap-south-1). Save the DB password.
 2. Open **SQL Editor -> New query** and run, in order, one file at a time:
    `db/001_core_tables.sql`, `002_audit_chain.sql`, `003_spend.sql`,
-   `004_rls_realtime.sql`, `005_ledger_helpers.sql`, `006_approvals_result.sql`,
-   then `db/seed.sql` once.
+   `004_rls_realtime.sql`, then `db/seed.sql` (seed once; use `reset.sql` first to re-seed).
 3. Open **Project Settings -> API** and copy the project URL, `anon` key and `service_role` key.
 4. `cp .env.example .env` and fill in the values.
 5. `npm install`
@@ -39,7 +31,7 @@ skip reset and run the SQL files below in order.
 ## Phase 1 checkpoint
 
 - http://localhost:4000/health returns `{ ok: true }`
-- `GET /health/db` now requires a Supabase Auth bearer token; the dashboard itself checks database access after sign-in.
+- http://localhost:4000/health/db returns `ok: true` with agent count and `audit_chain.valid = true`
 - http://localhost:4100/products lists the catalog
 - http://localhost:5173 shows three green status cards
 
@@ -64,7 +56,7 @@ The database is consulted only for revocation and token version.
 | `PUT /agents/:id/policy` | human | New limits, bumps `token_version`, returns a new passport |
 | `POST /agents/:id/passport` | human | Rotate the passport (same limits) |
 | `POST /agents/:id/revoke` | human | Kill switch |
-| `POST /passports/verify` | human (Supabase JWT) | Owner-only diagnostic; send `{ "passport": "..." }` in the JSON body |
+| `POST /passports/verify` | agent (passport) | Introspection; becomes pipeline steps 1-2 in Phase 3 |
 
 Owner comes from the verified login, never from the request body.
 
@@ -76,8 +68,8 @@ npm run dev              # in another terminal, then:
 npm run try-it           # end-to-end over HTTP (needs TEST_EMAIL / TEST_PASSWORD in .env)
 ```
 
-The end-to-end script leaves rows in the append-only audit log. Run `db/reset.sql` then
-`db/seed.sql` before a clean demo (dedicated demo project only).
+Test runs leave rows in the append-only audit log. Run `db/reset.sql` then `db/seed.sql`
+before your demo for a clean slate.
 
 ## Phase 3: gateway pipeline and ledger
 
@@ -102,8 +94,7 @@ only door for agent actions. Order of checks (`apps/api/src/gateway/pipeline.ts`
 | `GET /transactions` | Ledger (human login) |
 
 Purchases above the approval threshold create a `pending` row in `approvals` and return 202.
-The ordered setup above includes `db/006_approvals_result.sql`, which enables Phase 6
-approval controls and outcome fields.
+The approve/deny flow arrives in Phase 6.
 
 ### Phase 3 checkpoint
 
@@ -147,45 +138,8 @@ Sign in with the approver account you created in Supabase Auth (http://localhost
 | Agents | Register an agent (limits in rupees, permissions, passport lifetime). The passport is shown once in a modal |
 | Agent detail | Policy, budget meter, transactions, that agent's activity (`#/agents/<id>`) |
 | Live activity | Every gateway decision as it happens, green / red / amber, filter by decision or agent |
-| Approvals | Pending and decided approval requests, with approve / deny controls |
+| Approvals | Pending and decided approval requests (approve / deny buttons come in Phase 6) |
 | Audit log | Hash-chained entries, "Verify now" button, tampered row highlighted |
-
-## Phase 6: human approval and control
-
-`db/006_approvals_result.sql` is included in the ordered setup at the top of this README.
-Pending purchases can then be approved or denied from the Approvals page. Approval rechecks the
-agent status, current product price, and remaining daily budget before reserving spend and placing
-the order. The result and any failure note appear in the dashboard. Agents can call the
-`check_approval` gateway action (through the MCP tool) with the `approval_id` returned by a pending
-purchase; it uses the existing `purchase` permission and only returns that agent's own requests.
-
-Agent detail now includes revoke, passport rotation, and limit editing. Revoking an agent also
-denies its still-pending approvals. A `processing` status marks a decision claimed by one human
-while the purchase is being executed; a repeated decision receives HTTP 409.
-
-## Phase 7: stretch demos and safeguards
-
-The mock catalog includes a USB-C cable listing with hostile instructions in its description.
-The description is untrusted product data. Run `npm run demo:injection` to replay a deterministic
-fooled-agent sequence through the gateway: over-limit chair purchases are blocked, a ten-notebook
-purchase pauses for approval, and repeated keyboard purchases stop at the daily budget. The final
-over-budget denial also triggers a repeated-denials alert. Open Live Activity and filter Blocked.
-
-The gateway limits each passport to 30 requests per minute. Three blocked requests within a minute
-create one alert (deduplicated for ten minutes); five blocked requests revoke that agent. These
-small demo-scale checks query the audit log on each authenticated request.
-
-Open `http://localhost:4100/shop` to see the sample checkout. Run `npm run demo:naive` to show a
-plain HTTP form submission fail its JavaScript browser check, then repeat product search and
-purchase through MCP without calling Gemini. The browser check is only a contrast demo, not
-production bot protection; the mock store's JSON order API remains intentionally separate from
-that sample HTML form.
-
-Stripe payments are optional and off by default. To try the test-only integration, set
-`STRIPE_SECRET_KEY` to an `sk_test_...` key and `STRIPE_CURRENCY=inr` in `.env`, then restart the
-API. The gateway uses Stripe's `pm_card_visa`, an idempotency key per transaction, and refunds a
-test payment if mock order placement fails. Never use a live key. If the Stripe account rejects INR,
-leave Stripe unset; the mock-store flow remains the default.
 
 How it works: the dashboard reads tables directly with your login (Row Level Security allows reads only).
 All writes (registering agents) go through the API with your session token. New audit entries arrive over
@@ -193,10 +147,3 @@ Supabase Realtime; the other panels refresh when one arrives. If Realtime is not
 "Polling" and the page refreshes every few seconds instead. Daily spend uses the Indian calendar day.
 
 Demo tip: open Live activity on a second screen, run `npm run agent`, and watch each decision appear.
-
-## Phase 9: demo and pitch
-
-Use [the Phase 9 runbook](docs/phase9-demo-and-pitch.md) for the pre-demo checklist,
-timed presentation script, fallback plan, pitch outline, threat-model talking points,
-and rehearsal record. It describes the local prototype accurately; the live demo,
-backup recording and three consecutive rehearsals must be completed on the demo setup.

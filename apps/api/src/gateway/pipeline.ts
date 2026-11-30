@@ -1,15 +1,13 @@
 import { decodeJwt } from "jose";
 import { z } from "zod";
 import {
-  formatINR, type DenialReason, type GatewayResponse, type PassportClaims,
+  formatINR, type DenialReason, type GatewayResponse, type PassportClaims, type Scope,
 } from "@agentos/shared";
 import { supabase } from "../supabase";
 import { authenticatePassport } from "../modules/credentials/service";
 import { audit, type AuditEntry } from "../modules/audit/service";
 import { markTransactionFailed, reserveSpend, spentToday } from "../modules/ledger/service";
 import { getProduct } from "./store";
-import { checkRateLimit, recordDenialSignals } from "./guards";
-import { createTestPayment, refundTestPayment } from "../modules/payments/stripe";
 import {
   budgetSchema, budgetSummary, placeOrder, purchaseSchema, searchProducts, searchSchema,
 } from "./tools";
@@ -23,15 +21,13 @@ const STATUS: Record<DenialReason, number> = {
   action_not_permitted: 403,
   exceeds_per_txn_limit: 403,
   exceeds_daily_budget: 403,
-  rate_limited: 429,
-  payment_failed: 402,
   pending_approval: 202,
   invalid_params: 400,
   unknown_product: 404,
   internal_error: 500,
 };
 
-interface Ctx { action: string; params: unknown; agentId: string | null; authenticatedAgent?: boolean }
+interface Ctx { action: string; params: unknown; agentId: string | null }
 
 const requestSchema = z.object({
   action: z.string().min(1).max(64),
@@ -58,10 +54,6 @@ async function deny(
     agentId: ctx.agentId, action: ctx.action, decision: "blocked", reason,
     payload: { ...payload, detail, params: clip(ctx.params) },
   });
-  if (ctx.agentId && ctx.authenticatedAgent) {
-    try { await recordDenialSignals(ctx.agentId); }
-    catch (e) { console.error("denial signal processing failed", e); }
-  }
   return { status: STATUS[reason], body: { ok: false, reason, detail } };
 }
 
@@ -84,11 +76,9 @@ const unverifiedSub = (token: string) => {
 
 // ---------- THE checkpoint ----------
 /**
- * Every agent action passes through here, in this order. One decision audit entry per request;
- * repeated-denial alerts are additional system audit entries.
+ * Every agent action passes through here, in this order. One audit entry per request.
  *   1. Passport signature, expiry, claim shape      (from the token)
- *   2. Agent active, token version current          (credentials lookup)
- *   2b. Rate guard and denial counters              (audit queries, demo-scale)
+ *   2. Agent active, token version current          (the only per-request DB lookup)
  *   3. Action is in the passport's scopes           (from the token)
  *   4. Parameters are well-formed and allowed
  *   5. Spending policy: per-transaction cap, daily budget, approval threshold (token limits)
@@ -112,28 +102,20 @@ export async function runPipeline(token: string, body: unknown): Promise<Outcome
     }
     const claims = auth.claims;
     ctx.agentId = claims.sub;
-    ctx.authenticatedAgent = true;
-
-    if (await checkRateLimit(claims.sub)) {
-      return deny(ctx, "rate_limited", "More than 30 requests were received in the last 60 seconds");
-    }
 
     if (!req.success) {
       return deny(ctx, "invalid_params", "request must be { action, params }");
     }
 
     // 3
-    // Approval lookup is a read attached to the existing purchase permission.
-    const requiredScope = ctx.action === "check_approval" ? "purchase" : ctx.action;
-    if (!(claims.scopes as string[]).includes(requiredScope)) {
+    if (!(claims.scopes as string[]).includes(ctx.action)) {
       return deny(ctx, "action_not_permitted", `'${ctx.action}' is not in this passport's scopes`);
     }
 
-    switch (ctx.action) {
+    switch (ctx.action as Scope) {
       case "search_products": return await handleSearch(ctx);
       case "check_budget":    return await handleBudget(ctx, claims);
       case "purchase":        return await handlePurchase(ctx, claims);
-      case "check_approval":  return await handleCheckApproval(ctx, claims);
     }
   } catch (e) {
     console.error("pipeline error (failed closed):", e);
@@ -156,21 +138,6 @@ async function handleBudget(ctx: Ctx, claims: PassportClaims): Promise<Outcome> 
   if (!p.success) return deny(ctx, "invalid_params", firstIssue(p.error));
   const result = await budgetSummary(claims.sub, claims);             // 7
   return allow(ctx, result, { spent_today: result.spent_today_paise });
-}
-
-async function handleCheckApproval(ctx: Ctx, claims: PassportClaims): Promise<Outcome> {
-  const p = z.object({ approval_id: z.string().uuid() }).strict().safeParse(ctx.params);
-  if (!p.success) return deny(ctx, "invalid_params", firstIssue(p.error));
-  const { data, error } = await supabase.from("approvals")
-    .select("agent_id, status, amount, result, note")
-    .eq("id", p.data.approval_id).maybeSingle();
-  if (error) throw new Error(`approval lookup failed: ${error.message}`);
-  if (!data || data.agent_id !== claims.sub) {
-    return deny(ctx, "invalid_params", "no such approval");
-  }
-  return allow(ctx, {
-    status: data.status, amount: data.amount, result: data.result, note: data.note,
-  }, { approval_id: p.data.approval_id });
 }
 
 async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome> {
@@ -200,7 +167,7 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
       { ...base, spent_today: spent, limit: claims.daily_budget });
   }
 
-  // 5c. human approval threshold (from the token).
+  // 5c. human approval threshold (from the token). Phase 6 adds the approve/deny flow.
   if (total > claims.approval_threshold) {
     const { data, error } = await supabase.from("approvals")
       .insert({ agent_id: claims.sub, action: "purchase", params: { product_id, qty }, amount: total })
@@ -228,26 +195,13 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
 
   // 7. execute; if the order fails, release the reserved money
   let result;
-  let paymentIntent: { id: string; latest_charge: string | null } | null = null;
   try {
-    paymentIntent = await createTestPayment(total, claims.sub, txId);
     result = await placeOrder(claims.sub, product, qty, txId);
   } catch (e) {
-    if (paymentIntent) await refundTestPayment(paymentIntent.id, txId);
-    const paymentFailed = e instanceof Error && e.message.startsWith("stripe payment failed:");
-    await markTransactionFailed(txId, paymentFailed ? "payment_error" : "store_error");
-    if (paymentFailed) {
-      return deny(ctx, "payment_failed", "Test payment failed; reserved spend was released", {
-        ...base, transaction_id: txId,
-        ...(paymentIntent ? { payment_intent_id: paymentIntent.id } : {}),
-      });
-    }
+    await markTransactionFailed(txId, "store_error");
     throw e;
   }
 
   // 8. audit
-  return allow(ctx, result, {
-    ...base, transaction_id: txId, order_id: result.order_id,
-    ...(paymentIntent ? { payment_intent_id: paymentIntent.id } : {}),
-  });
+  return allow(ctx, result, { ...base, transaction_id: txId, order_id: result.order_id });
 }

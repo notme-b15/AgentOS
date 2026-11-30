@@ -18,7 +18,7 @@ const NAV = [
 
 export function Layout({ email }: { email: string }) {
   const { page, param } = useHashRoute();
-  const { live, error, approvals, loading } = useData();
+  const { live, error, approvals } = useData();
   const pending = approvals.filter((a) => a.status === "pending").length;
 
   return (
@@ -62,13 +62,11 @@ export function Layout({ email }: { email: string }) {
             Could not load data: {error}. If this says "permission denied", run the grant block from db/004 in the SQL Editor.
           </div>
         )}
-        {loading ? <p role="status" className="py-16 text-center text-slate-400">Loading dashboard data…</p> : <>
-          {page === "overview" && <Overview />}
-          {page === "agents" && (param ? <AgentDetail id={param} /> : <Agents />)}
-          {page === "activity" && <Activity />}
-          {page === "approvals" && <Approvals />}
-          {page === "audit" && <AuditLog />}
-        </>}
+        {page === "overview" && <Overview />}
+        {page === "agents" && (param ? <AgentDetail id={param} /> : <Agents />)}
+        {page === "activity" && <Activity />}
+        {page === "approvals" && <Approvals />}
+        {page === "audit" && <AuditLog />}
       </main>
     </div>
   );

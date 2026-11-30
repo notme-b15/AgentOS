@@ -86,17 +86,5 @@ server.registerTool(
   async ({ product_id, qty }) => toResult(await gateway("purchase", { product_id, qty }))
 );
 
-server.registerTool(
-  "check_approval",
-  {
-    title: "Check purchase approval",
-    description: "Check whether a purchase waiting for human approval was approved, denied, or is still processing.",
-    inputSchema: {
-      approval_id: z.string().uuid().describe("approval_id returned by a pending purchase"),
-    },
-  },
-  async ({ approval_id }) => toResult(await gateway("check_approval", { approval_id }))
-);
-
 await server.connect(new StdioServerTransport());
 console.error(`agentos-shop MCP server ready (gateway: ${API_URL})`);

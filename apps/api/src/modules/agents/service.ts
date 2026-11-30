@@ -121,10 +121,6 @@ export async function revokeAgent(id: string, actor: string) {
   const { data, error } = await supabase
     .from("agents").update({ status: "revoked" }).eq("id", id).select().single();
   if (error) throw new HttpError(500, "db_error", error.message);
-  const { error: approvalsError } = await supabase.from("approvals")
-    .update({ status: "denied", note: "Agent revoked", decided_at: new Date().toISOString() })
-    .eq("agent_id", id).eq("status", "pending");
-  if (approvalsError) throw new HttpError(500, "db_error", approvalsError.message);
   await audit({
     agentId: id,
     action: "agent_revoked",
