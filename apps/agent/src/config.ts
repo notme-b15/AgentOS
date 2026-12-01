@@ -11,7 +11,7 @@ export const REPO_ROOT = path.resolve(here, "../../..");
 const file = path.join(REPO_ROOT, ".env");
 const fromFile = fs.existsSync(file) ? dotenv.parse(fs.readFileSync(file)) : {};
 const NEEDED = [
-  "GEMINI_API_KEY", "GEMINI_MODEL", "API_URL", "MOCK_STORE_URL", "AGENT_PASSPORT",
+  "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL", "API_URL", "MOCK_STORE_URL", "AGENT_PASSPORT",
   // demo bootstrap only (stands in for "the owner hands the agent a passport")
   "VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "TEST_EMAIL", "TEST_PASSWORD",
 ] as const;
@@ -21,6 +21,7 @@ const pick = (k: (typeof NEEDED)[number]) => process.env[k] || fromFile[k] || un
 export const cfg = {
   geminiKey: pick("GEMINI_API_KEY"),
   model: pick("GEMINI_MODEL") ?? "gemini-3.8-flash",
+  fallbackModel: pick("GEMINI_FALLBACK_MODEL"),
   apiUrl: pick("API_URL") ?? "http://localhost:4000",
   mockStoreUrl: pick("MOCK_STORE_URL") ?? "http://localhost:4100",
   passport: pick("AGENT_PASSPORT"),
