@@ -7,13 +7,19 @@ import { Agents } from "../pages/Agents";
 import { Approvals } from "../pages/Approvals";
 import { AuditLog } from "../pages/AuditLog";
 import { Overview } from "../pages/Overview";
+import { Incidents } from "../pages/Incidents";
+import { Network } from "../pages/Network";
+import { Assistant } from "../pages/Assistant";
 
 const NAV = [
   { id: "overview", label: "Overview" },
+  { id: "assistant", label: "Agent assistant" },
   { id: "agents", label: "Agents" },
   { id: "activity", label: "Live activity" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit log" },
+  { id: "incidents", label: "Incidents" },
+  { id: "network", label: "Trust network" },
 ];
 
 export function Layout({ email }: { email: string }) {
@@ -64,10 +70,15 @@ export function Layout({ email }: { email: string }) {
         )}
         {loading ? <p role="status" className="py-16 text-center text-slate-400">Loading dashboard data…</p> : <>
           {page === "overview" && <Overview />}
+          <div className={page === "assistant" ? "" : "hidden"} aria-hidden={page !== "assistant"}>
+            <Assistant owner={email} />
+          </div>
           {page === "agents" && (param ? <AgentDetail id={param} /> : <Agents />)}
           {page === "activity" && <Activity />}
           {page === "approvals" && <Approvals />}
           {page === "audit" && <AuditLog />}
+          {page === "incidents" && <Incidents />}
+          {page === "network" && <Network />}
         </>}
       </main>
     </div>

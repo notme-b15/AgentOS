@@ -10,6 +10,10 @@ import { transactionsRouter } from "./modules/ledger/routes";
 import { approvalsRouter } from "./modules/approvals/routes";
 import { requireHuman } from "./middleware/humanAuth";
 import { passportsRouter } from "./modules/credentials/routes";
+import { incidentsRouter } from "./modules/incidents/routes";
+import { networkRouter } from "./modules/network/routes";
+import { a2aRouter } from "./modules/a2a/routes";
+import { assistantRouter } from "./modules/assistant/routes";
 
 const app = express();
 app.use(cors({ origin: config.DASHBOARD_ORIGIN }));
@@ -48,6 +52,10 @@ app.use("/agents", agentsRouter);       // human-facing (Supabase Auth JWT)
 app.use("/passports", passportsRouter); // human-only passport diagnostic
 app.use("/gateway", gatewayRouter);     // agent-facing: the one enforcement point
 app.use("/audit", auditRouter);         // human-facing: log + integrity check
+app.use("/incidents", incidentsRouter); // human-facing incident reconstruction + optional AI hypotheses
+app.use("/network", networkRouter);     // human-facing private specialist registry
+app.use("/assistant", assistantRouter); // signed-in Gemini assistant; server-held passports
+app.use(a2aRouter);                     // public A2A card + passport-authenticated JSON-RPC
 app.use("/transactions", transactionsRouter);
 app.use("/approvals", approvalsRouter);
 

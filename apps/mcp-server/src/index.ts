@@ -13,6 +13,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { PRODUCT_CATEGORIES } from "@agentos/shared";
 
 const API_URL = process.env.API_URL ?? "http://localhost:4000";
 const PASSPORT = process.env.AGENT_PASSPORT;
@@ -96,6 +97,34 @@ server.registerTool(
     },
   },
   async ({ approval_id }) => toResult(await gateway("check_approval", { approval_id }))
+);
+
+server.registerTool(
+  "discover_specialists",
+  {
+    title: "Discover private specialists",
+    description: "Find active, owner-verified AgentOS specialists in this passport owner's private network. Requires delegate permission.",
+    inputSchema: { category: z.enum(PRODUCT_CATEGORIES).optional().describe("Optional product category to filter by") },
+  },
+  async ({ category }) => toResult(await gateway("discover_specialists", category ? { category } : {}))
+);
+
+server.registerTool(
+  "delegate_task",
+  {
+    title: "Delegate a bounded task",
+    description:
+      "Issue a one-time scoped mission passport for a verified specialist. The gateway rejects any scope, budget, quantity, category or expiry that exceeds this passport. Money is integer paise. The returned passport is a secret bearer credential; share it only with the named specialist when the owner explicitly requested delegation.",
+    inputSchema: {
+      specialist_agent_id: z.string().min(1).describe("ID from discover_specialists"),
+      task: z.string().min(3).max(160),
+      scopes: z.array(z.enum(["search_products", "purchase", "check_budget"])).min(1),
+      budget: z.number().int().positive().describe("Cumulative budget in integer paise"),
+      max_quantity: z.number().int().min(1).max(100),
+      ttl_seconds: z.number().int().min(60).max(86400).optional(),
+    },
+  },
+  async (args) => toResult(await gateway("delegate_task", args))
 );
 
 await server.connect(new StdioServerTransport());

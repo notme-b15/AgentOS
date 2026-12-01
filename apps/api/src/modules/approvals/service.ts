@@ -79,6 +79,46 @@ export async function decideApproval(id: string, human: Human, decision: "approv
     if (!product) {
       return await finishDenied(approval, human, "unknown_product", "Product is no longer available", base);
     }
+    const mission = approval.params?.mission;
+    const delegation = approval.params?.delegation;
+    if (delegation) {
+      const { data: activeDelegation, error: delegationError } = await supabase.from("delegations")
+        .select("id, status, owner, specialist_agent_id, expires_at")
+        .eq("id", delegation.id).eq("parent_agent_id", approval.agent_id).maybeSingle();
+      if (delegationError) throw new HttpError(500, "db_error", delegationError.message);
+      if (!activeDelegation || activeDelegation.status !== "active"
+        || activeDelegation.specialist_agent_id !== delegation.specialist_agent_id
+        || Date.now() >= new Date(activeDelegation.expires_at).getTime()) {
+        return await finishDenied(approval, human, "delegation_revoked", "Delegation was revoked or expired before approval", base);
+      }
+      const { data: target, error: targetError } = await supabase.from("agents")
+        .select("status").eq("id", delegation.specialist_agent_id).maybeSingle();
+      if (targetError) throw new HttpError(500, "db_error", targetError.message);
+      if (!target || target.status !== "active") {
+        return await finishDenied(approval, human, "specialist_unavailable", "Specialist is no longer active", base);
+      }
+      const { data: profile, error: profileError } = await supabase.from("specialist_registry")
+        .select("agent_id, category").eq("agent_id", delegation.specialist_agent_id).eq("owner", activeDelegation.owner).maybeSingle();
+      if (profileError) throw new HttpError(500, "db_error", profileError.message);
+      if (!profile || profile.category !== mission?.category) {
+        return await finishDenied(approval, human, "specialist_unavailable", "Specialist left the verified category or private network", base);
+      }
+      const { data: specialistPolicy, error: specialistPolicyError } = await supabase.from("policies")
+        .select("scopes").eq("agent_id", delegation.specialist_agent_id).maybeSingle();
+      if (specialistPolicyError) throw new HttpError(500, "db_error", specialistPolicyError.message);
+      if (!specialistPolicy?.scopes.includes("purchase")) {
+        return await finishDenied(approval, human, "specialist_unavailable", "Specialist no longer has purchase permission", base);
+      }
+    }
+    if (mission) {
+      if (!Number.isInteger(mission.expires_at) || Date.now() >= mission.expires_at * 1000) {
+        return await finishDenied(approval, human, "mission_expired", "Mission expired before approval", base);
+      }
+      if (product.category !== mission.category || qty > mission.max_quantity
+        || product.price_paise * qty > mission.budget) {
+        return await finishDenied(approval, human, "mission_constraints_changed", "Purchase no longer satisfies mission limits", base);
+      }
+    }
     const total = product.price_paise * qty;
     if (total !== approval.amount) {
       return await finishDenied(

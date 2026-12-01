@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
-import { PASSPORT_ISSUER, SCOPES, type DenialReason, type PassportClaims } from "@agentos/shared";
+import { PASSPORT_ISSUER, PRODUCT_CATEGORIES, SCOPES, type DelegationClaims, type DenialReason, type MissionClaims, type PassportClaims } from "@agentos/shared";
 import { getKeys } from "../../crypto/keys";
 import { supabase } from "../../supabase";
 
@@ -14,6 +14,19 @@ const claimsSchema = z.object({
   max_per_txn: z.number().int().nonnegative(),
   daily_budget: z.number().int().nonnegative(),
   approval_threshold: z.number().int().nonnegative(),
+  mission: z.object({
+    id: z.string().uuid(), task: z.string().min(3), category: z.enum(PRODUCT_CATEGORIES),
+    max_quantity: z.number().int().positive(), budget: z.number().int().positive(),
+    expires_at: z.number().int().positive(),
+  }).optional(),
+  delegation: z.object({
+    id: z.string().uuid(), specialist_agent_id: z.string().min(1), mission_id: z.string().uuid(),
+    parent_mission: z.object({
+      id: z.string().uuid(), task: z.string().min(3), category: z.enum(PRODUCT_CATEGORIES),
+      max_quantity: z.number().int().positive(), budget: z.number().int().positive(),
+      expires_at: z.number().int().positive(),
+    }).optional(),
+  }).optional(),
   owner: z.string(),
   ver: z.number().int().positive(),
   jti: z.string().optional(),
@@ -28,6 +41,8 @@ export interface PassportPolicy {
   max_per_txn: number;
   daily_budget: number;
   approval_threshold: number;
+  mission?: MissionClaims;
+  delegation?: DelegationClaims;
 }
 
 /** Sign a passport. Scopes and limits are baked INTO the token. */
@@ -42,6 +57,8 @@ export async function issuePassport(
     max_per_txn: policy.max_per_txn,
     daily_budget: policy.daily_budget,
     approval_threshold: policy.approval_threshold,
+    ...(policy.mission ? { mission: policy.mission } : {}),
+    ...(policy.delegation ? { delegation: policy.delegation } : {}),
     owner: agent.owner,
     ver: agent.token_version,
   })
@@ -93,6 +110,34 @@ export async function authenticatePassport(token: string): Promise<AuthResult> {
   if (error) return { ok: false, reason: "internal_error", agentId: claims.sub };
   if (!agent || agent.status !== "active") return { ok: false, reason: "agent_revoked", agentId: claims.sub };
   if (agent.token_version !== claims.ver) return { ok: false, reason: "passport_superseded", agentId: claims.sub };
+
+  if (claims.delegation) {
+    const { data: delegation, error: delegationError } = await supabase.from("delegations")
+      .select("id, owner, parent_agent_id, specialist_agent_id, mission_id, status, expires_at")
+      .eq("id", claims.delegation.id).maybeSingle();
+    if (delegationError) return { ok: false, reason: "internal_error", agentId: claims.sub };
+    if (!delegation || delegation.status !== "active" || delegation.owner !== claims.owner
+      || delegation.parent_agent_id !== claims.sub || delegation.specialist_agent_id !== claims.delegation.specialist_agent_id
+      || delegation.mission_id !== claims.delegation.mission_id || claims.mission?.id !== delegation.mission_id
+      || Date.now() >= new Date(delegation.expires_at).getTime()) {
+      return { ok: false, reason: "delegation_revoked", agentId: claims.sub };
+    }
+    const { data: profile, error: profileError } = await supabase.from("specialist_registry")
+      .select("agent_id, verified_at, category").eq("agent_id", delegation.specialist_agent_id)
+      .eq("owner", claims.owner).maybeSingle();
+    if (profileError) return { ok: false, reason: "internal_error", agentId: claims.sub };
+    if (!profile?.verified_at || profile.category !== claims.mission?.category) {
+      return { ok: false, reason: "specialist_unavailable", agentId: claims.sub };
+    }
+    const { data: specialist, error: specialistError } = await supabase.from("agents")
+      .select("status").eq("id", delegation.specialist_agent_id).maybeSingle();
+    if (specialistError) return { ok: false, reason: "internal_error", agentId: claims.sub };
+    if (!specialist || specialist.status !== "active") return { ok: false, reason: "specialist_unavailable", agentId: claims.sub };
+    const { data: specialistPolicy, error: specialistPolicyError } = await supabase.from("policies")
+      .select("scopes").eq("agent_id", delegation.specialist_agent_id).maybeSingle();
+    if (specialistPolicyError) return { ok: false, reason: "internal_error", agentId: claims.sub };
+    if (!specialistPolicy?.scopes.includes("purchase")) return { ok: false, reason: "specialist_unavailable", agentId: claims.sub };
+  }
 
   return { ok: true, claims };
 }

@@ -16,7 +16,7 @@ export function Overview() {
   const count = (d: string) => gateway.filter((e) => e.decision === d).length;
   const totalSpent = Object.values(spent).reduce((n, v) => n + v, 0);
   const pending = approvals.filter((a) => a.status === "pending").length;
-  const recentAlert = events.find((e) => e.action === "alert" && e.reason === "repeated_denials" &&
+  const recentAlert = events.find((e) => ["alert", "firewall_alert"].includes(e.action) &&
     Date.now() - new Date(e.created_at).getTime() <= 10 * 60 * 1000);
 
   return (
@@ -30,8 +30,10 @@ export function Overview() {
       </div>
 
       {recentAlert && <div role="alert" className="rounded-xl border border-red-500/50 bg-red-950/60 p-4 text-sm text-red-100">
-        <p className="font-semibold">Repeated denials detected</p>
-        <p className="mt-1 text-red-200">{nameOf(recentAlert.agent_id)} had {Number(recentAlert.payload?.blocked_count ?? 3)} blocked requests within one minute.</p>
+        <p className="font-semibold">{recentAlert.action === "firewall_alert" ? "Agent Firewall alert" : "Repeated denials detected"}</p>
+        <p className="mt-1 text-red-200">{nameOf(recentAlert.agent_id)} · {String((recentAlert.payload?.firewall as any)?.summary
+          ?? `${Number(recentAlert.payload?.blocked_count ?? 3)} blocked requests within one minute.`)}</p>
+        <a href="#/incidents" className="mt-2 inline-block text-xs text-sky-300 hover:underline">Investigate alert</a>
       </div>}
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

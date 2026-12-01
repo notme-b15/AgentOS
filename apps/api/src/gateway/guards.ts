@@ -8,6 +8,7 @@ async function recentCount(agentId: string, decision: string | null, seconds: nu
   let query = supabase.from("audit_log").select("id", { count: "exact", head: true })
     .eq("agent_id", agentId)
     .neq("action", "alert")
+    .neq("action", "firewall_alert")
     .gte("created_at", new Date(Date.now() - seconds * 1000).toISOString());
   if (decision) query = query.eq("decision", decision);
   const { count, error } = await query;

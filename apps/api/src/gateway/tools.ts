@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { formatINR, type PassportClaims, type Product } from "@agentos/shared";
-import { spentToday } from "../modules/ledger/service";
+import { missionUsage, spentToday } from "../modules/ledger/service";
 import { createOrder, searchStoreProducts } from "./store";
 
 // .strict(): unexpected keys are REJECTED. An agent that tries to pass its own
@@ -15,7 +15,7 @@ export const purchaseSchema = z.object({
 // Both paise (exact) and rupees (readable) so an LLM never has to guess units
 const withInr = (p: Product) => ({
   id: p.id, name: p.name, merchant: p.merchant, description: p.description,
-  price_paise: p.price_paise, price_inr: formatINR(p.price_paise),
+  category: p.category, price_paise: p.price_paise, price_inr: formatINR(p.price_paise),
 });
 
 export async function searchProducts(query: string) {
@@ -26,7 +26,7 @@ export async function searchProducts(query: string) {
 export async function budgetSummary(agentId: string, claims: PassportClaims) {
   const spent = await spentToday(agentId);
   const remaining = Math.max(claims.daily_budget - spent, 0);
-  return {
+  const result: Record<string, unknown> = {
     daily_budget_paise: claims.daily_budget, daily_budget_inr: formatINR(claims.daily_budget),
     spent_today_paise: spent, spent_today_inr: formatINR(spent),
     remaining_paise: remaining, remaining_inr: formatINR(remaining),
@@ -34,6 +34,22 @@ export async function budgetSummary(agentId: string, claims: PassportClaims) {
     approval_needed_above_paise: claims.approval_threshold,
     approval_needed_above_inr: formatINR(claims.approval_threshold),
   };
+  if (claims.mission) {
+    const childUsage = await missionUsage(claims.mission.id, agentId);
+    result.mission = {
+      task: claims.mission.task, category: claims.mission.category,
+      budget_paise: claims.mission.budget, budget_inr: formatINR(claims.mission.budget),
+      spent_paise: childUsage.spent, remaining_paise: Math.max(0, claims.mission.budget - childUsage.spent),
+      max_quantity: claims.mission.max_quantity, quantity_used: childUsage.quantity,
+      expires_at: new Date(claims.mission.expires_at * 1000).toISOString(),
+    };
+    if (claims.delegation?.parent_mission) {
+      const parentUsage = await missionUsage(claims.delegation.parent_mission.id, agentId);
+      result.parent_mission_remaining_paise = Math.max(0,
+        claims.delegation.parent_mission.budget - parentUsage.spent);
+    }
+  }
+  return result;
 }
 
 export async function placeOrder(

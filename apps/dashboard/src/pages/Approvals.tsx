@@ -64,6 +64,7 @@ export function Approvals() {
                   </td>
                   <td className="px-4 py-3 text-slate-300">
                     {a.action} · {a.params.product_id ? productName(a.params.product_id) : "?"}{(a.params.qty ?? 1) > 1 ? ` ×${a.params.qty}` : ""}
+                    {a.params.firewall?.summary && <p className="mt-1 max-w-xs text-xs text-amber-300">Firewall hold: {a.params.firewall.summary}</p>}
                   </td>
                   <td className="px-4 py-3 tabular-nums">{a.amount != null ? formatINR(a.amount) : "—"}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">

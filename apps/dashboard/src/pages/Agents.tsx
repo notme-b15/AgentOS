@@ -11,11 +11,12 @@ const SCOPES = [
   { id: "search_products", label: "Search products" },
   { id: "check_budget", label: "Check budget" },
   { id: "purchase", label: "Purchase" },
+  { id: "delegate", label: "Discover and delegate" },
 ];
 
 function RegisterForm({ onCreated, onCancel }: { onCreated: (r: RegisterResult) => void; onCancel: () => void }) {
   const [name, setName] = useState("Shopping Agent");
-  const [scopes, setScopes] = useState<string[]>(SCOPES.map((s) => s.id));
+  const [scopes, setScopes] = useState<string[]>(SCOPES.filter((s) => s.id !== "delegate").map((s) => s.id));
   const [cap, setCap] = useState("5000");
   const [daily, setDaily] = useState("15000");
   const [thr, setThr] = useState("4000");

@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { supabase } from "../../supabase";
 import { HttpError } from "../../middleware/errors";
 import { issuePassport } from "../credentials/service";
 import { audit } from "../audit/service";
-import { policyUpdateSchema, registerSchema, rotateSchema } from "./schema";
+import { missionSchema, policyUpdateSchema, registerSchema, rotateSchema } from "./schema";
 
 async function getAgentOrThrow(id: string) {
   const { data, error } = await supabase.from("agents").select("*").eq("id", id).maybeSingle();
@@ -113,6 +113,33 @@ export async function rotatePassport(id: string, actor: string, input: unknown =
     payload: { by: actor, token_version: version },
   });
   return { agent: { ...agent, token_version: version }, policy, passport: token, expires_at };
+}
+
+/** Issue a bounded mission credential without replacing the agent's general passport. */
+export async function issueMission(id: string, actor: string, input: unknown) {
+  const missionInput = missionSchema.parse(input);
+  const agent = await getAgentOrThrow(id);
+  if (agent.status !== "active") throw new HttpError(409, "agent_revoked");
+  const policy = await getPolicyOrThrow(id);
+  if (!policy.scopes.includes("purchase")) throw new HttpError(409, "purchase_scope_required");
+  if (missionInput.budget > policy.daily_budget) {
+    throw new HttpError(400, "mission_budget_exceeds_daily_budget");
+  }
+
+  const expiresAt = Math.floor(Date.now() / 1000) + missionInput.ttl_seconds;
+  const mission = {
+    id: randomUUID(), task: missionInput.task, category: missionInput.category,
+    max_quantity: missionInput.max_quantity, budget: missionInput.budget, expires_at: expiresAt,
+  };
+  const { token, expires_at } = await issuePassport(
+    { ...agent }, { ...policy, mission }, missionInput.ttl_seconds
+  );
+  await audit({
+    agentId: id, action: "mission_issued", decision: "allowed", reason: "ok",
+    payload: { by: actor, mission_id: mission.id, task: mission.task, category: mission.category,
+      max_quantity: mission.max_quantity, budget: mission.budget, expires_at: new Date(expiresAt * 1000).toISOString() },
+  });
+  return { agent, policy, mission, passport: token, expires_at };
 }
 
 /** Kill switch: the agent's very next call fails at pipeline step 2. */

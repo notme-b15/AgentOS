@@ -12,6 +12,12 @@ const ACTION_LABEL: Record<string, string> = {
   passport_rotated: "got a new passport",
   agent_revoked: "was revoked",
   alert: "triggered a repeated-denials alert",
+  firewall_alert: "was flagged by the Agent Firewall",
+  mission_issued: "received a task-bound mission passport",
+  specialist_registered: "was verified as a private network specialist",
+  specialist_removed: "was removed from the private network",
+  delegation_issued: "delegated a bounded task",
+  delegation_revoked: "had a delegation revoked",
 };
 
 export function FeedRow({ e, name }: { e: AuditRow; name: string }) {
@@ -37,6 +43,14 @@ export function FeedRow({ e, name }: { e: AuditRow; name: string }) {
             <code className="mr-1 text-slate-400">{e.reason}</code>
             {p.detail ?? reasonText}
           </p>
+        )}
+        {typeof p.firewall?.summary === "string" && (
+          <p className="truncate text-xs text-sky-300" title={p.firewall.summary}>
+            firewall · {p.firewall.summary}
+          </p>
+        )}
+        {typeof p.delegated_by?.specialist_agent_id === "string" && (
+          <p className="truncate text-xs text-violet-300">delegated to {p.delegated_by.specialist_agent_id}</p>
         )}
       </div>
       <span className="text-right text-sm tabular-nums text-slate-300">

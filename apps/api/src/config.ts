@@ -14,8 +14,11 @@ const schema = z.object({
   PASSPORT_PRIVATE_KEY: z.string().min(50),
   PASSPORT_PUBLIC_KEY: z.string().min(50),
   API_PORT: z.coerce.number().default(4000),
+  API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
   MOCK_STORE_URL: z.string().url().default("http://localhost:4100"),
   DASHBOARD_ORIGIN: z.string().url().default("http://localhost:5173"),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_CURRENCY: z.string().regex(/^inr$/i).default("inr").transform((v) => v.toLowerCase()),
 });
