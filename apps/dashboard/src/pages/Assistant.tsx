@@ -3,7 +3,7 @@ import { api, describeError } from "../lib/api";
 import { useData } from "../data/DataProvider";
 
 type AssistantAgent = { id: string; name: string; status: string; policies: Array<{ scopes: string[] }> | { scopes: string[] } | null };
-type AssistantStatus = { gemini_configured: boolean; model: string };
+type AssistantStatus = { gemini_configured: boolean; model: string; fallback_model?: string | null };
 type GeminiDiagnostic = { ok: boolean; model?: string; diagnostic: string };
 type ToolEvent = { action: string; status: "allowed" | "blocked" | "pending"; summary: string };
 type ChatItem = { role: "user" | "assistant"; text: string; actions?: ToolEvent[] };
@@ -135,7 +135,7 @@ export function Assistant({ owner }: { owner: string }) {
         </label>
         <div className="text-right text-xs text-slate-500">
           <p>Permissions: {policy?.scopes?.join(", ") ?? "none"}</p>
-          {gemini?.gemini_configured && <p>Gemini model: {gemini.model}</p>}
+          {gemini?.gemini_configured && <p>Gemini model: {gemini.model}{gemini.fallback_model ? ` (fallback: ${gemini.fallback_model})` : ""}</p>}
         </div>
       </section>
 

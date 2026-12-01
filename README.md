@@ -53,6 +53,7 @@ Copy `.env.example` to `.env` in the repository root and fill in:
 | `PASSPORT_PRIVATE_KEY` and `PASSPORT_PUBLIC_KEY` | Generate as described below if not already present |
 | `GEMINI_API_KEY` | Google AI Studio key; required for dashboard Gemini features |
 | `GEMINI_MODEL` | Optional model override; default is `gemini-3.8-flash` |
+| `GEMINI_FALLBACK_MODEL` | Optional second model ID; tried after primary-model HTTP 429 or 503 responses |
 
 In Supabase, the project URL is under **Project Settings → General** or **Data API**. Keys are under **Project Settings → API Keys**. Keep the secret/service-role key and Gemini key only in the root `.env`; never put them in a `VITE_` variable, browser code, or a screenshot. `.env` is ignored by Git; do not commit it.
 

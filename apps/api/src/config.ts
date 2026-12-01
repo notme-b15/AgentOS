@@ -19,6 +19,7 @@ const schema = z.object({
   DASHBOARD_ORIGIN: z.string().url().default("http://localhost:5173"),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
+  GEMINI_FALLBACK_MODEL: z.string().optional(),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_CURRENCY: z.string().regex(/^inr$/i).default("inr").transform((v) => v.toLowerCase()),
 });

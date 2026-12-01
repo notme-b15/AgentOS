@@ -77,6 +77,23 @@ function safeGeminiDiagnostic(error: unknown): string {
   return `Could not reach Gemini${typeof status === "number" ? ` (HTTP ${status})` : ""}${code ? ` [${code}]` : ""}: ${message}`;
 }
 
+function geminiHttpStatus(error: unknown): number | undefined {
+  const chain: Record<string, unknown>[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const item = current as Record<string, unknown>;
+    chain.push(item);
+    current = item.cause ?? item.error;
+  }
+  const direct = chain.map((item) => typeof item.status === "number" ? item.status
+    : typeof (item.response as any)?.status === "number" ? (item.response as any).status : undefined)
+    .find((value) => value !== undefined);
+  if (direct !== undefined) return direct;
+  const match = chain.map((item) => item.message).filter((value): value is string => typeof value === "string")
+    .join(" ").match(/(?:HTTP\s+|status["'\s:=]*|code["'\s:=]*)(\d{3})/i);
+  return match ? Number(match[1]) : undefined;
+}
+
 const availableTools = (claims: PassportClaims, child: boolean) => {
   const allowed = new Set<string>();
   for (const scope of claims.scopes) if (scope in TOOL_SPECS) allowed.add(scope);
@@ -169,15 +186,24 @@ async function runGeminiLoop(input: {
   for (let step = 0; step < 8; step++) {
     const remaining = input.deadlineAt - Date.now();
     if (remaining <= 0) throw new Error("Gemini assistant turn timed out");
-    const response = await ai.models.generateContent({
-      model: config.GEMINI_MODEL,
+    const request = {
       contents: input.history,
       config: {
         systemInstruction: input.child ? SPECIALIST_PROMPT : SYSTEM_PROMPT,
         tools: tools.length ? [{ functionDeclarations: tools }] : undefined,
         abortSignal: AbortSignal.timeout(Math.min(25_000, remaining)),
       },
-    });
+    };
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
+    try {
+      response = await ai.models.generateContent({ model: config.GEMINI_MODEL, ...request });
+    } catch (error) {
+      const fallback = config.GEMINI_FALLBACK_MODEL?.trim();
+      const status = geminiHttpStatus(error);
+      if (!fallback || fallback === config.GEMINI_MODEL || (status !== 429 && status !== 503)) throw error;
+      console.warn(`Gemini primary model ${config.GEMINI_MODEL} returned HTTP ${status}; trying fallback ${fallback}.`);
+      response = await ai.models.generateContent({ model: fallback, ...request });
+    }
     const content = response.candidates?.[0]?.content as Content | undefined;
     if (content?.parts?.length) input.history.push(content);
     const calls = response.functionCalls ?? [];
@@ -204,7 +230,8 @@ export async function listAssistantAgents(owner: string) {
 }
 
 export function getAssistantStatus() {
-  return { gemini_configured: Boolean(config.GEMINI_API_KEY), model: config.GEMINI_MODEL };
+  return { gemini_configured: Boolean(config.GEMINI_API_KEY), model: config.GEMINI_MODEL,
+    fallback_model: config.GEMINI_FALLBACK_MODEL?.trim() || null };
 }
 
 export async function diagnoseGemini() {
