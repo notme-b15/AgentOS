@@ -14,7 +14,8 @@ passportsRouter.post("/verify", requireHuman, asyncHandler(async (req, res) => {
   if (!parsed.success) throw new HttpError(400, "invalid_request");
   const result = await authenticatePassport(parsed.data.passport);
   if (!result.ok) return res.status(401).json(result);
-  if (result.claims.owner !== (res.locals.human as Human).email) {
+  const actor = res.locals.human as Human;
+  if (result.claims.owner !== actor.email || result.claims.organization_id !== actor.organizationId) {
     throw new HttpError(403, "passport_not_owned_by_human");
   }
   res.json(result);

@@ -25,6 +25,7 @@ try {
   // 1. Register
   const reg = await registerAgent(OWNER, { name: "Test Shopper", ...POLICY });
   created.push(reg.agent.id);
+  const organizationId = reg.agent.organization_id as string;
   check("register returns an agent id and a passport",
     reg.agent.id.startsWith("agent_") && reg.passport.split(".").length === 3, reg.agent.id);
 
@@ -32,7 +33,7 @@ try {
   check("fresh passport authenticates", first.ok && first.claims.ver === 1);
 
   // 2. Policy update supersedes the old passport
-  const upd = await updatePolicy(reg.agent.id, OWNER, { ...POLICY, max_per_txn: 300_000, approval_threshold: 200_000 });
+  const upd = await updatePolicy(reg.agent.id, organizationId, OWNER, { ...POLICY, max_per_txn: 300_000, approval_threshold: 200_000 });
   const old = await authenticatePassport(reg.passport);
   check("old passport is superseded after a policy update",
     !old.ok && old.reason === "passport_superseded");
@@ -41,7 +42,7 @@ try {
     fresh.ok && fresh.claims.max_per_txn === 300_000 && fresh.claims.ver === 2);
 
   // 3. Rotation
-  const rot = await rotatePassport(reg.agent.id, OWNER);
+  const rot = await rotatePassport(reg.agent.id, organizationId, OWNER);
   const afterRot = await authenticatePassport(upd.passport);
   check("rotation invalidates the previous passport",
     !afterRot.ok && afterRot.reason === "passport_superseded");
@@ -55,7 +56,7 @@ try {
     !revoked.ok && revoked.reason === "agent_revoked");
 
   let blocked = false;
-  try { await updatePolicy(reg.agent.id, OWNER, POLICY); } catch { blocked = true; }
+  try { await updatePolicy(reg.agent.id, organizationId, OWNER, POLICY); } catch { blocked = true; }
   check("revoked agent cannot get a new passport via policy update", blocked);
 
   // 5. Validation

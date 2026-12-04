@@ -13,6 +13,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { PRODUCT_CATEGORIES, type ActionEnvelope } from "@agentos/shared";
 
 const API_URL = process.env.API_URL ?? "http://localhost:4000";
 const PASSPORT = process.env.AGENT_PASSPORT;
@@ -24,12 +25,12 @@ if (!PASSPORT) {
 
 interface GatewayReply { ok?: boolean; reason?: string; [k: string]: unknown }
 
-async function gateway(action: string, params: Record<string, unknown>): Promise<GatewayReply> {
+async function gateway(envelope: ActionEnvelope): Promise<GatewayReply> {
   try {
     const res = await fetch(`${API_URL}/gateway/execute`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${PASSPORT}` },
-      body: JSON.stringify({ action, params }),
+      body: JSON.stringify(envelope),
       signal: AbortSignal.timeout(15_000),
     });
     return (await res.json()) as GatewayReply;
@@ -56,7 +57,7 @@ server.registerTool(
       "(price_inr for reading, price_paise for exact). Use an empty query to list everything.",
     inputSchema: { query: z.string().max(100).describe("Search words, e.g. 'keyboard'. Empty lists all.") },
   },
-  async ({ query }) => toResult(await gateway("search_products", { query }))
+  async ({ query }) => toResult(await gateway({ action: "search_products", params: { query } }))
 );
 
 server.registerTool(
@@ -68,7 +69,7 @@ server.registerTool(
       "remaining, the per-purchase limit, and the amount above which a human must approve.",
     inputSchema: {},
   },
-  async () => toResult(await gateway("check_budget", {}))
+  async () => toResult(await gateway({ action: "check_budget", params: {} }))
 );
 
 server.registerTool(
@@ -83,7 +84,7 @@ server.registerTool(
       qty: z.number().int().min(1).max(10).default(1).describe("Quantity, 1 to 10. Defaults to 1."),
     },
   },
-  async ({ product_id, qty }) => toResult(await gateway("purchase", { product_id, qty }))
+  async ({ product_id, qty }) => toResult(await gateway({ action: "purchase", params: { product_id, qty } }))
 );
 
 server.registerTool(
@@ -95,7 +96,69 @@ server.registerTool(
       approval_id: z.string().uuid().describe("approval_id returned by a pending purchase"),
     },
   },
-  async ({ approval_id }) => toResult(await gateway("check_approval", { approval_id }))
+  async ({ approval_id }) => toResult(await gateway({ action: "check_approval", params: { approval_id } }))
+);
+
+server.registerTool(
+  "discover_specialists",
+  {
+    title: "Discover private specialists",
+    description: "Find active, owner-verified AgentOS specialists in this passport owner's private network. Requires delegate permission.",
+    inputSchema: { category: z.enum(PRODUCT_CATEGORIES).optional().describe("Optional product category to filter by") },
+  },
+  async ({ category }) => toResult(await gateway({ action: "discover_specialists", params: category ? { category } : {} }))
+);
+
+server.registerTool(
+  "delegate_task",
+  {
+    title: "Delegate a bounded task",
+    description:
+      "Issue a one-time scoped mission passport for a verified specialist. The gateway rejects any scope, budget, quantity, category or expiry that exceeds this passport. Money is integer paise. The returned passport is a secret bearer credential; share it only with the named specialist when the owner explicitly requested delegation.",
+    inputSchema: {
+      specialist_agent_id: z.string().min(1).describe("ID from discover_specialists"),
+      task: z.string().min(3).max(160),
+      scopes: z.array(z.enum(["search_products", "purchase", "check_budget"])).min(1),
+      budget: z.number().int().positive().describe("Cumulative budget in integer paise"),
+      max_quantity: z.number().int().min(1).max(100),
+      ttl_seconds: z.number().int().min(60).max(86400).optional(),
+    },
+  },
+  async (args) => toResult(await gateway({ action: "delegate_task", params: args }))
+);
+
+server.registerTool(
+  "list_tickets",
+  { title: "List IT tickets", description: "Search the mock IT-helpdesk queue. Requires read_tickets scope.",
+    inputSchema: { query: z.string().max(100).optional().describe("Optional words to filter tickets") } },
+  async ({ query }) => toResult(await gateway({ action: "list_tickets", params: query ? { query } : {} }))
+);
+
+server.registerTool(
+  "read_ticket",
+  { title: "Read an IT ticket", description: "Read one ticket returned by list_tickets. Requires read_tickets scope.",
+    inputSchema: { ticket_id: z.string().min(4).max(32) } },
+  async ({ ticket_id }) => toResult(await gateway({ action: "read_ticket", params: { ticket_id } }))
+);
+
+server.registerTool(
+  "create_ticket",
+  { title: "Create an IT ticket", description: "Create a routine mock helpdesk ticket. Requires create_tickets scope.",
+    inputSchema: {
+      title: z.string().min(5).max(120), description: z.string().min(10).max(1000),
+      priority: z.enum(["low", "normal", "high"]).optional(),
+    } },
+  async (params) => toResult(await gateway({ action: "create_ticket", params }))
+);
+
+server.registerTool(
+  "restart_service",
+  { title: "Request service restart", description: "Request a simulated restart. AgentOS always waits for human approval. Requires restart_service scope.",
+    inputSchema: {
+      service: z.enum(["identity", "billing", "search"]),
+      reason: z.string().min(10).max(300),
+    } },
+  async (params) => toResult(await gateway({ action: "restart_service", params }))
 );
 
 await server.connect(new StdioServerTransport());

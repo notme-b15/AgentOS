@@ -12,7 +12,10 @@ export interface PassportClaims {
   max_per_txn: number;         // paise
   daily_budget: number;        // paise
   approval_threshold: number;  // paise
+  mission?: MissionClaims;
+  delegation?: DelegationClaims;
   owner: string;
+  organization_id?: string;
   ver: number;                 // must match agents.token_version
   jti?: string;
   iss?: string;
@@ -20,17 +23,43 @@ export interface PassportClaims {
   exp?: number;
 }
 
+export interface MissionClaims {
+  id: string;
+  task: string;
+  category: ProductCategory;
+  max_quantity: number;
+  budget: number;              // paise, cumulative across this mission
+  expires_at: number;          // Unix seconds
+}
+
+export interface DelegationClaims {
+  id: string;
+  specialist_agent_id: string;
+  mission_id: string;
+  parent_mission?: MissionClaims;
+}
+
+export type ProductCategory = "stationery" | "computer_accessories" | "computers" | "furniture";
+
 export interface Product {
   id: string;
   name: string;
   merchant: string;
   price_paise: number;
   description: string;
+  category: ProductCategory;
 }
 
 export type GatewayResponse =
-  | { ok: true; result: unknown }
-  | { ok: false; reason: DenialReason; detail?: string; approval_id?: string };
+  | { ok: true; result: unknown; firewall?: FirewallOutcome }
+  | { ok: false; reason: DenialReason; detail?: string; approval_id?: string; firewall?: FirewallOutcome };
+
+export interface FirewallOutcome {
+  outcome: "allow" | "hold" | "block";
+  summary: string;
+  signal_count: number;
+  window_seconds: number;
+}
 
 export interface AuditRow {
   id: number;
@@ -55,6 +84,7 @@ export interface Policy {
 
 export interface Agent {
   id: string;
+  organization_id: string;
   name: string;
   owner: string;
   status: AgentStatus;

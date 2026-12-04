@@ -26,11 +26,15 @@ export interface StoreOrder {
 }
 
 export async function createOrder(input: {
-  product_id: string; qty: number; agent_id: string; transaction_id: string;
+  product_id: string; qty: number; agent_id: string; transaction_id: string; organization_id: string;
 }): Promise<StoreOrder> {
   const res = await storeFetch("/orders", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.MOCK_STORE_TOKEN}`,
+      "X-AgentOS-Organization-ID": input.organization_id,
+    },
     body: JSON.stringify(input),
   });
   if (!res.ok) throw new Error(`store order failed: ${res.status}`);

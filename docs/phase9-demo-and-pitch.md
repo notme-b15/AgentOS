@@ -142,3 +142,25 @@ backup video.
 
 Phase 9 is ready when the demo fits its slot, three consecutive runs are clean, the
 backup video exists, and an outside listener can explain the idea back.
+
+## Phase 14: dashboard Gemini and delegation walkthrough
+
+Before deployment, configure `GEMINI_API_KEY` as a server-side secret for the API service and confirm
+the deployed API can reach Gemini. Do not put the key in dashboard settings, browser storage, or
+client code. The dashboard displays a clear setup error if the server has no key. Use the disposable
+demo project with the Phase 10 and Phase 13 migrations applied.
+
+In the dashboard, register or choose a parent agent with **Purchase** and **Discover and delegate**
+permissions. The assistant creates a short-lived passport from the current policy when a chat turn
+starts, so no passport needs to be copied into the chat. In **Trust network**, verify a different active agent as a specialist in the
+computer-accessories category. Open **Agent assistant**, select the parent, and ask: “Find a computer
+accessories specialist and delegate buying one wireless mouse under ₹2,000.” The assistant discovers
+the specialist, creates a bounded mission, and runs the specialist with the delegated passport held
+server-side. The passport is never shown in the browser. Confirm the allowed or pending outcome in
+the chat, **Live activity**, and **Audit log**. If approval is pending, make the human decision on
+**Approvals** and confirm the result there.
+
+Open **Trust network** to confirm the delegation and revoke it. A repeat run should create a new
+delegation; the revoked mission is no longer usable. For rehearsals, reuse the test agent names and
+catalog item, note the expected gateway decision, and complete three clean runs. Keep all credentials
+off screen and use a disposable demo database.

@@ -16,9 +16,16 @@ export function AgentDetail({ id }: { id: string }) {
   const [txs, setTxs] = useState<TxRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [showLimits, setShowLimits] = useState(false);
+  const [showMission, setShowMission] = useState(false);
+  const [missionTask, setMissionTask] = useState("Buy computer accessories for a desk setup");
+  const [missionCategory, setMissionCategory] = useState("computer_accessories");
+  const [missionQuantity, setMissionQuantity] = useState("3");
+  const [missionBudget, setMissionBudget] = useState("5000");
+  const [missionTtl, setMissionTtl] = useState("60");
   const [cap, setCap] = useState("");
   const [daily, setDaily] = useState("");
   const [threshold, setThreshold] = useState("");
+  const [policyScopes, setPolicyScopes] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<RegisterResult | null>(null);
@@ -64,10 +71,33 @@ export function AgentDetail({ id }: { id: string }) {
     setBusy(true); setError(null); setMessage(null);
     try {
       const out = await api<any>(`/agents/${id}/policy`, { method: "PUT", body: JSON.stringify({
-        scopes: p.scopes, max_per_txn: rupeesToPaise(values[0]), daily_budget: rupeesToPaise(values[1]),
+        scopes: policyScopes, max_per_txn: rupeesToPaise(values[0]), daily_budget: rupeesToPaise(values[1]),
         approval_threshold: rupeesToPaise(values[2]), ttl_seconds: 7200,
       }) });
       setShowLimits(false); showPassport(out);
+    } catch (err) { setError(describeError(err)); }
+    finally { setBusy(false); }
+  };
+  const createMission = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!p) return;
+    const budget = Number(missionBudget);
+    const quantity = Number(missionQuantity);
+    const ttlMinutes = Number(missionTtl);
+    if (!missionTask.trim() || !Number.isFinite(budget) || budget <= 0
+      || rupeesToPaise(budget) > p.daily_budget || !Number.isInteger(quantity) || quantity < 1 || quantity > 100
+      || !Number.isInteger(ttlMinutes) || ttlMinutes < 1 || ttlMinutes > 1440) {
+      setError("Enter a task, a budget within the agent daily budget, quantity 1–100, and expiry 1–1440 minutes.");
+      return;
+    }
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const out = await api<any>(`/agents/${id}/missions`, { method: "POST", body: JSON.stringify({
+        task: missionTask.trim(), category: missionCategory, max_quantity: quantity,
+        budget: rupeesToPaise(budget), ttl_seconds: ttlMinutes * 60,
+      }) });
+      showPassport(out);
+      setShowMission(false);
     } catch (err) { setError(describeError(err)); }
     finally { setBusy(false); }
   };
@@ -98,11 +128,50 @@ export function AgentDetail({ id }: { id: string }) {
             setCap(((p?.max_per_txn ?? 0) / 100).toString());
             setDaily(((p?.daily_budget ?? 0) / 100).toString());
             setThreshold(((p?.approval_threshold ?? 0) / 100).toString());
+            setPolicyScopes(p?.scopes ?? []);
             setShowLimits((v) => !v); setError(null);
           }} className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50">Edit limits</button>
+          <button disabled={!isActive || busy || !p || !p.scopes.includes("purchase")} onClick={() => {
+            setMissionBudget(((p?.daily_budget ?? 0) / 100).toString());
+            setShowMission((v) => !v); setError(null);
+          }} className="rounded-lg border border-sky-700 px-3 py-2 text-sm text-sky-200 hover:bg-sky-950 disabled:opacity-50">Issue task passport</button>
           <button disabled={!isActive || busy} onClick={revoke} className="rounded-lg bg-red-900 px-3 py-2 text-sm hover:bg-red-800 disabled:opacity-50">Revoke agent</button>
         </div>
+        {showMission && <form onSubmit={createMission} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="text-xs text-slate-400 sm:col-span-2">Task description
+            <input value={missionTask} maxLength={160} onChange={(e) => setMissionTask(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+          </label>
+          <label className="text-xs text-slate-400">Allowed product category
+            <select value={missionCategory} onChange={(e) => setMissionCategory(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+              <option value="stationery">Stationery</option><option value="computer_accessories">Computer accessories</option>
+              <option value="computers">Computers</option><option value="furniture">Furniture</option>
+            </select>
+          </label>
+          <label className="text-xs text-slate-400">Maximum total quantity
+            <input type="number" min="1" max="100" step="1" value={missionQuantity} onChange={(e) => setMissionQuantity(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+          </label>
+          <label className="text-xs text-slate-400">Mission budget (₹)
+            <input type="number" min="0.01" step="0.01" value={missionBudget} onChange={(e) => setMissionBudget(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+          </label>
+          <label className="text-xs text-slate-400">Expires in (minutes, max 1440)
+            <input type="number" min="1" max="1440" step="1" value={missionTtl} onChange={(e) => setMissionTtl(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+          </label>
+          <div className="flex gap-2 sm:col-span-2"><button disabled={busy} className="rounded-lg bg-sky-600 px-3 py-2 text-sm disabled:opacity-50">{busy ? "Issuing…" : "Issue mission passport"}</button><button type="button" onClick={() => setShowMission(false)} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Cancel</button></div>
+        </form>}
         {showLimits && <form onSubmit={editLimits} className="mt-4 grid gap-3 sm:grid-cols-3">
+          <fieldset className="sm:col-span-3">
+            <legend className="text-xs text-slate-400">Permissions</legend>
+            <div className="mt-2 flex flex-wrap gap-4">{[
+              ["search_products", "Search products"], ["check_budget", "Check budget"],
+              ["purchase", "Purchase"], ["delegate", "Discover and delegate"],
+              ["read_tickets", "Read IT tickets"], ["create_tickets", "Create IT tickets"],
+              ["restart_service", "Request service restart"],
+            ].map(([scope, label]) => <label key={scope} className="flex items-center gap-2 text-xs text-slate-300">
+              <input type="checkbox" checked={policyScopes.includes(scope)}
+                onChange={(e) => setPolicyScopes((cur) => e.target.checked ? [...cur, scope] : cur.filter((value) => value !== scope))} />
+              {label}
+            </label>)}</div>
+          </fieldset>
           <label className="text-xs text-slate-400">Max per purchase (₹)<input type="number" min="0.01" step="0.01" value={cap} onChange={(e) => setCap(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" /></label>
           <label className="text-xs text-slate-400">Daily budget (₹)<input type="number" min="0.01" step="0.01" value={daily} onChange={(e) => setDaily(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" /></label>
           <label className="text-xs text-slate-400">Approval above (₹)<input type="number" min="0.01" step="0.01" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" /></label>
@@ -130,7 +199,7 @@ export function AgentDetail({ id }: { id: string }) {
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="mb-3 font-semibold">Recent transactions</h2>
           {txs.length === 0 ? <p className="text-sm text-slate-500">No transactions yet.</p> : (
-            <ul className="divide-y divide-slate-800">
+            <ul className="scroll-panel divide-y divide-slate-800">
               {txs.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <span className="shrink-0 font-mono text-xs text-slate-500">{fmtTime(t.created_at)}</span>

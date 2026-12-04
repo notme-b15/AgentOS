@@ -3,6 +3,7 @@ import { supabase } from "../../supabase";
 
 export interface AuditEntry {
   agentId: string | null;
+  organizationId?: string;
   action: string;
   decision: Decision;
   reason?: string | null;
@@ -17,6 +18,7 @@ export async function audit(entry: AuditEntry) {
     p_decision: entry.decision,
     p_reason: entry.reason ?? null,
     p_payload: entry.payload ?? {},
+    p_organization_id: entry.organizationId ?? null,
   });
   if (error) throw new Error(`audit append failed: ${error.message}`);
 }

@@ -12,11 +12,12 @@ export function Overview() {
   // Count only agent requests (not lifecycle events like registrations)
   const gateway = events.filter((e) =>
     new Date(e.created_at).getTime() >= since &&
-    ["purchase", "search_products", "check_budget"].includes(e.action));
+    ["purchase", "search_products", "check_budget", "list_tickets", "read_ticket", "create_ticket", "restart_service"]
+      .includes(e.action));
   const count = (d: string) => gateway.filter((e) => e.decision === d).length;
   const totalSpent = Object.values(spent).reduce((n, v) => n + v, 0);
   const pending = approvals.filter((a) => a.status === "pending").length;
-  const recentAlert = events.find((e) => e.action === "alert" && e.reason === "repeated_denials" &&
+  const recentAlert = events.find((e) => ["alert", "firewall_alert"].includes(e.action) &&
     Date.now() - new Date(e.created_at).getTime() <= 10 * 60 * 1000);
 
   return (
@@ -30,8 +31,10 @@ export function Overview() {
       </div>
 
       {recentAlert && <div role="alert" className="rounded-xl border border-red-500/50 bg-red-950/60 p-4 text-sm text-red-100">
-        <p className="font-semibold">Repeated denials detected</p>
-        <p className="mt-1 text-red-200">{nameOf(recentAlert.agent_id)} had {Number(recentAlert.payload?.blocked_count ?? 3)} blocked requests within one minute.</p>
+        <p className="font-semibold">{recentAlert.action === "firewall_alert" ? "Agent Firewall alert" : "Repeated denials detected"}</p>
+        <p className="mt-1 text-red-200">{nameOf(recentAlert.agent_id)} · {String((recentAlert.payload?.firewall as any)?.summary
+          ?? `${Number(recentAlert.payload?.blocked_count ?? 3)} blocked requests within one minute.`)}</p>
+        <a href="#/incidents" className="mt-2 inline-block text-xs text-sky-300 hover:underline">Investigate alert</a>
       </div>}
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -48,7 +51,7 @@ export function Overview() {
         {agents.length === 0 ? (
           <p className="text-sm text-slate-500">No agents yet. Register one on the Agents page.</p>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="scroll-panel grid gap-4 pr-1 md:grid-cols-2">
             {agents.map((a) => (
               <a key={a.id} href={`#/agents/${a.id}`}
                 className="rounded-xl border border-slate-800 bg-slate-900 p-4 hover:border-slate-600">

@@ -35,7 +35,7 @@ function merge(incoming: AuditRow[], prev: AuditRow[]): AuditRow[] {
   return [...byId.values()].sort((a, b) => b.id - a.id).slice(0, MAX_EVENTS);
 }
 
-export function DataProvider({ children }: { children: ReactNode }) {
+export function DataProvider({ children, organizationId }: { children: ReactNode; organizationId: string }) {
   const [events, setEvents] = useState<AuditRow[]>([]);
   const [agents, setAgents] = useState<AgentView[]>([]);
   const [spent, setSpent] = useState<Record<string, number>>({});
@@ -49,17 +49,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const loadEvents = useCallback(async () => {
     const { data, error } = await supabase
-      .from("audit_log").select("*").order("id", { ascending: false }).limit(300);
+      .from("audit_log").select("*").eq("organization_id", organizationId).order("id", { ascending: false }).limit(300);
     if (error) return setError(`audit_log: ${error.message}`);
     setEvents((prev) => merge(data as AuditRow[], prev));
-  }, []);
+  }, [organizationId]);
 
   const loadRest = useCallback(async () => {
     const [a, t, ap] = await Promise.all([
-      supabase.from("agents").select("*, policies(*)").order("created_at", { ascending: false }),
+      supabase.from("agents").select("*, policies(*)").eq("organization_id", organizationId).order("created_at", { ascending: false }),
       supabase.from("transactions").select("agent_id, amount")
-        .eq("status", "approved").gte("created_at", istDayStart().toISOString()),
-      supabase.from("approvals").select("*").order("created_at", { ascending: false }).limit(100),
+        .eq("organization_id", organizationId).eq("status", "approved").gte("created_at", istDayStart().toISOString()),
+      supabase.from("approvals").select("*").eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(100),
     ]);
     const firstError = a.error ?? t.error ?? ap.error;
     if (firstError) {
@@ -78,7 +78,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setApprovals((ap.data ?? []) as ApprovalRow[]);
     setVersion((v) => v + 1);
     setLoading(false);
-  }, []);
+  }, [organizationId]);
 
   const verify = useCallback(async () => {
     setIntegrity((i) => ({ ...i, checking: true }));
@@ -88,7 +88,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setIntegrity({ valid: null, broken_at: null, checking: false, error: describeError(e) });
     }
-  }, []);
+  }, [organizationId]);
 
   useEffect(() => {
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,13 +101,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     verify();
 
     const channel = supabase
-      .channel("agentos-live")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "audit_log" }, (p) => {
+      .channel(`agentos-live-${organizationId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "audit_log", filter: `organization_id=eq.${organizationId}` }, (p) => {
         setEvents((prev) => merge([p.new as AuditRow], prev));
         scheduleRefresh();
         scheduleVerify();
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "approvals" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "approvals", filter: `organization_id=eq.${organizationId}` }, scheduleRefresh)
       .subscribe((status) => {
         liveRef.current = status === "SUBSCRIBED";
         setLive(liveRef.current);
@@ -122,7 +122,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       clearInterval(poll); clearInterval(slow);
       supabase.removeChannel(channel);
     };
-  }, [loadEvents, loadRest, verify]);
+  }, [loadEvents, loadRest, verify, organizationId]);
 
   const nameOf = useCallback(
     (id: string | null) => (id ? agents.find((a) => a.id === id)?.name ?? id : "unknown caller"),

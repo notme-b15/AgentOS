@@ -16,6 +16,10 @@ export function PassportModal({ result, onClose }: { result: RegisterResult; onC
         <p className="mt-1 text-sm text-slate-400">
           Agent <code className="text-slate-300">{result.agent.id}</code> · expires {fmtDateTime(result.expires_at)}
         </p>
+        {result.mission && <div className="mt-3 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-sky-100">
+          <p className="font-medium">Task passport: {result.mission.task}</p>
+          <p className="mt-1 text-xs text-sky-200">Category {result.mission.category.replaceAll("_", " ")} · max quantity {result.mission.max_quantity} · budget {(result.mission.budget / 100).toLocaleString("en-IN")} rupees</p>
+        </div>}
         <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
           This passport is shown <b>once</b> and is never stored. Copy it now. Anyone who holds it can act as this
           agent until it expires or you revoke the agent.

@@ -13,3 +13,8 @@ Thumbs.db
 .vscode/
 .idea/
 *.tsbuildinfo
+.tmp_update_roadmap.py
+
+# Supabase CLI project link and local-only state
+/supabase/.temp/
+/supabase/.branches/

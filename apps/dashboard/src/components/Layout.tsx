@@ -7,16 +7,27 @@ import { Agents } from "../pages/Agents";
 import { Approvals } from "../pages/Approvals";
 import { AuditLog } from "../pages/AuditLog";
 import { Overview } from "../pages/Overview";
+import { Incidents } from "../pages/Incidents";
+import { Network } from "../pages/Network";
+import { Assistant } from "../pages/Assistant";
 
 const NAV = [
   { id: "overview", label: "Overview" },
+  { id: "assistant", label: "Agent assistant" },
   { id: "agents", label: "Agents" },
   { id: "activity", label: "Live activity" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit log" },
+  { id: "incidents", label: "Incidents" },
+  { id: "network", label: "Trust network" },
 ];
 
-export function Layout({ email }: { email: string }) {
+export function Layout({ email, organizations, organizationId, onOrganizationChange }: {
+  email: string;
+  organizations: Array<{ id: string; name: string; role: string }>;
+  organizationId: string;
+  onOrganizationChange: (id: string) => void;
+}) {
   const { page, param } = useHashRoute();
   const { live, error, approvals, loading } = useData();
   const pending = approvals.filter((a) => a.status === "pending").length;
@@ -26,6 +37,13 @@ export function Layout({ email }: { email: string }) {
       <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900/60 p-4 md:flex">
         <p className="text-xl font-bold">AgentOS</p>
         <p className="mb-6 text-xs text-slate-500">trust layer for agents</p>
+        {organizations.length > 1 && <label className="mb-4 block text-xs text-slate-400">
+          Workspace
+          <select value={organizationId} onChange={(event) => onOrganizationChange(event.target.value)}
+            className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2 text-white">
+            {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name} · {organization.role}</option>)}
+          </select>
+        </label>}
         <nav className="space-y-1">
           {NAV.map((n) => (
             <a key={n.id} href={`#/${n.id}`}
@@ -64,10 +82,15 @@ export function Layout({ email }: { email: string }) {
         )}
         {loading ? <p role="status" className="py-16 text-center text-slate-400">Loading dashboard data…</p> : <>
           {page === "overview" && <Overview />}
+          <div className={page === "assistant" ? "" : "hidden"} aria-hidden={page !== "assistant"}>
+            <Assistant owner={email} />
+          </div>
           {page === "agents" && (param ? <AgentDetail id={param} /> : <Agents />)}
           {page === "activity" && <Activity />}
           {page === "approvals" && <Approvals />}
           {page === "audit" && <AuditLog />}
+          {page === "incidents" && <Incidents />}
+          {page === "network" && <Network />}
         </>}
       </main>
     </div>

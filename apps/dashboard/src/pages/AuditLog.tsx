@@ -17,9 +17,9 @@ export function AuditLog() {
         </div>
         <IntegrityBadge />
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
+      <div className="scroll-panel rounded-xl border border-slate-800 bg-slate-900">
         <table className="w-full min-w-[980px] text-left text-sm">
-          <thead className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="sticky top-0 border-b border-slate-800 bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">#</th><th className="px-4 py-3">Time</th><th className="px-4 py-3">Agent</th>
               <th className="px-4 py-3">Action</th><th className="px-4 py-3">Decision</th><th className="px-4 py-3">Reason</th>

@@ -7,11 +7,16 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "concurrently -n api,store,web -c blue,green,magenta \"npm:dev:api\" \"npm:dev:store\" \"npm:dev:web\"",
+    "dev": "concurrently -n api,store,helpdesk,web -c blue,green,yellow,magenta \"npm:dev:api\" \"npm:dev:store\" \"npm:dev:helpdesk\" \"npm:dev:web\"",
     "dev:api": "npm run dev -w @agentos/api",
     "dev:store": "npm run dev -w @agentos/mock-store",
+    "dev:helpdesk": "npm run dev -w @agentos/mock-helpdesk",
     "dev:web": "npm run dev -w @agentos/dashboard",
     "keys": "npm run keys -w @agentos/api",
+    "env:check": "npm run env:check -w @agentos/api",
+    "db:bootstrap": "node scripts/build-db-bootstrap.mjs",
+    "db:setup": "node scripts/setup-database.mjs",
+    "smoke": "npm run smoke -w @agentos/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:phase2": "npm run test:crypto -w @agentos/api && npm run test:db -w @agentos/api",
     "try-it": "npm run try-it -w @agentos/api",

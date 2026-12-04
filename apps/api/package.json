@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "env:check": "tsx scripts/check-env.ts",
+    "smoke": "tsx scripts/smoke.ts",
     "keys": "tsx scripts/generate-keys.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test:crypto": "tsx scripts/test-crypto.ts",
@@ -18,6 +20,7 @@
   },
   "dependencies": {
     "@agentos/shared": "*",
+    "@google/genai": "^1.52.0",
     "@supabase/supabase-js": "^2.45.4",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

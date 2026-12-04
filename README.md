@@ -1,235 +1,234 @@
 # AgentOS
 
-A trust layer for AI agents: signed scoped passports, one enforcement gateway,
-human approvals, and a tamper-evident audit log.
+AgentOS is a demo trust and enforcement layer for AI agents. It gives each agent a signed identity and limited permissions, routes actions through one policy gateway, and lets people review approvals and activity.
+
+This repository is a hackathon and local-development prototype. The shopping catalog, checkout, and IT helpdesk are simulated services. They do not connect to a real store, payment processor, ticketing system, or company infrastructure.
+
+## Features
+
+- **Agent identities and passports:** create, update, rotate, and revoke agents. Passports are signed with Ed25519 keys and carry the agent’s current permissions and limits.
+- **Policy gateway:** checks agent identity, scopes, parameters, rate limits, daily budgets, purchase limits, task limits, and approval requirements before an action runs.
+- **Shopping connector:** searches a server-owned product catalog and places simulated orders. The agent cannot set the product price.
+- **Human approvals:** hold purchases over an agent’s approval threshold and IT service-restart requests for a human decision.
+- **Mission passports:** issue short-lived authority limited by task, product category, quantity, budget, and expiry.
+- **Firewall and incident investigation:** apply deterministic rules to suspicious purchase attempts, record alerts, and show evidence-linked timelines. Optional Gemini analysis provides hypotheses; it does not decide whether actions are allowed.
+- **Trust network and delegation:** register verified specialist agents and issue bounded delegated missions. Delegated permissions cannot exceed the parent agent’s authority.
+- **IT helpdesk connector:** list and read mock tickets, create tickets, and request simulated service restarts through the same gateway.
+- **Company workspaces:** group agents, policies, activity, approvals, audit history, incidents, and delegations by organization. Workspace roles are operator, approver, and admin.
+- **Dashboard assistant:** use Gemini to select gateway actions for the chosen agent. The gateway remains responsible for enforcement.
+- **A2A and MCP adapters:** expose gateway actions to compatible agent clients while retaining passport and gateway checks.
+- **Scrollable dashboard panels:** long lists remain within their own panels rather than continually extending the page.
+
+## Requirements
+
+- Node.js 20.6 or newer and npm.
+- A Supabase project for authentication and the database.
+- A Google AI Studio API key for Gemini assistant and incident-analysis features. Gemini is optional; the dashboard and direct gateway demos can be used without it.
 
 ## Setup
-After cloning Repo Make a supabase project and and run all 5  queries first from 001 - 005 then run seed.sql and lastly 006th query.\
-Then add a new user in authentication section
 
-### Env Setup
-Get you supabase url from settings > Data API copy API URL remove everything after supabase.co and paste in in 
-" Supabase URL and Vite Supabase URL"\
-Next go to API keys section\
-SUPABASE_SERVICE_ROLE_KEY = Secret key\
-VITE_SUPABASE_ANON_KEY = Publishible key\
-Next Copy Your Email and password created during user creation and paste it in Test email and test password\
-Next are keys
-In a terminal paste command\
-`npm run keys`\
-And copy the two keys generated and paste them respectively.\
-For Gemini API Key Make acc in google ai studio and copy the api key from there
+### 1. Install and configure the repository
 
-## Testing
-First Terminal\
-`npm run dev`\
-You can check the whole dashboard from this next run test agent\
-`npm run try-gateway`\
-Tests to Perform\
-`npm run typecheck`\
-`npm run test:phase2`\
-`npm run test:phase3`\
-Check whole HTTP lifecycle\
-`npm run try-it`
-Check Injection Demo\
-`npm run demo:injection`
+From the repository root:
 
-## Reset a demo database
-
-Only run this against a dedicated AgentOS demo Supabase project: it permanently removes
-all agents, policies, transactions, approvals and audit entries in that project. In the
-Supabase SQL Editor, run `db/reset.sql`, then run `db/seed.sql` once. For a fresh project,
-skip reset and run the SQL files below in order.
-
-## Repo layout
-
-| Path | What it is |
-|---|---|
-| `db/` | SQL files you paste into the Supabase SQL Editor (no CLI needed) |
-| `packages/shared` | Types and constants shared by every app |
-| `apps/api` | AgentOS backend / gateway (Express + TypeScript) |
-| `apps/mock-store` | Fake merchant catalog the agent shops from |
-| `apps/dashboard` | React + Vite + Tailwind dashboard |
-| `docs/` | API contracts, architecture, threat model |
-
-## Setup (no Supabase CLI)
-
-1. Create a project at https://supabase.com (region: Mumbai / ap-south-1). Save the DB password.
-2. Open **SQL Editor -> New query** and run, in order, one file at a time:
-   `db/001_core_tables.sql`, `002_audit_chain.sql`, `003_spend.sql`,
-   `004_rls_realtime.sql`, `005_ledger_helpers.sql`, `006_approvals_result.sql`,
-   then `db/seed.sql` once.
-3. Open **Project Settings -> API** and copy the project URL, `anon` key and `service_role` key.
-4. `cp .env.example .env` and fill in the values.
-5. `npm install`
-6. `npm run keys` and paste the two printed lines into `.env`.
-7. **Authentication -> Users -> Add user**: create an approver (email + password, auto-confirm).
-8. **Database -> Publications**: confirm `supabase_realtime` includes `audit_log` and `approvals`.
-9. `npm run dev`
-
-## Phase 1 checkpoint
-
-- http://localhost:4000/health returns `{ ok: true }`
-- `GET /health/db` now requires a Supabase Auth bearer token; the dashboard itself checks database access after sign-in.
-- http://localhost:4100/products lists the catalog
-- http://localhost:5173 shows three green status cards
-
-## Rules of the repo
-
-- The `service_role` key lives only in `apps/api`.
-- Every agent action goes through the gateway (Phase 3). No side doors.
-- Money is integer paise everywhere (Rs 3,000 = 300000). Convert only for display.
-- Change `docs/api-contracts.md` before changing endpoints.
-- Change the database by editing the files in `db/`, not by clicking in the Supabase dashboard.
-
-## Phase 2: identity and credentials
-
-Agents now have identities and signed passports (Ed25519 JWTs). Scopes, per-transaction
-cap, daily budget, approval threshold, owner and token version are all inside the token.
-The database is consulted only for revocation and token version.
-
-| Endpoint | Caller | Purpose |
-|---|---|---|
-| `POST /agents` | human (Supabase JWT) | Register agent + policy, returns the passport once |
-| `GET /agents`, `GET /agents/:id` | human | List / detail (passports are never stored) |
-| `PUT /agents/:id/policy` | human | New limits, bumps `token_version`, returns a new passport |
-| `POST /agents/:id/passport` | human | Rotate the passport (same limits) |
-| `POST /agents/:id/revoke` | human | Kill switch |
-| `POST /passports/verify` | human (Supabase JWT) | Owner-only diagnostic; send `{ "passport": "..." }` in the JSON body |
-
-Owner comes from the verified login, never from the request body.
-
-### Phase 2 checkpoint
-
-```
-npm run test:phase2      # crypto checks (offline) + database checks
-npm run dev              # in another terminal, then:
-npm run try-it           # end-to-end over HTTP (needs TEST_EMAIL / TEST_PASSWORD in .env)
+```sh
+npm install
 ```
 
-The end-to-end script leaves rows in the append-only audit log. Run `db/reset.sql` then
-`db/seed.sql` before a clean demo (dedicated demo project only).
+If you do not already have a root `.env`, copy the template with the command below. Run it only once. If `.env` already exists, keep it and update only the values you need; do not overwrite your existing secrets.
 
-## Phase 3: gateway pipeline and ledger
-
-**Run `db/005_ledger_helpers.sql` once in the SQL Editor** (adds `spent_today()` and makes the
-"daily" budget the Indian calendar day, resetting at midnight IST).
-
-`POST /gateway/execute` with `Authorization: Bearer <passport>` and `{ "action", "params" }` is the
-only door for agent actions. Order of checks (`apps/api/src/gateway/pipeline.ts`):
-
-1. Passport signature, expiry, claim shape (from the token)
-2. Agent active and token version current (the only per-request DB lookup)
-3. Action is in the passport's scopes (from the token)
-4. Parameters well-formed and allowed (strict: an agent cannot supply its own price)
-5. Spending policy from the token: per-purchase cap, daily budget, approval threshold
-6. Atomic budget reservation in SQL (per-agent lock)
-7. Execute (order placed at the mock store; reservation released if the store fails)
-8. One audit entry per request, hash-chained
-
-| Extra endpoints | Purpose |
-|---|---|
-| `GET /audit`, `GET /audit/verify` | Log and integrity check (human login) |
-| `GET /transactions` | Ledger (human login) |
-
-Purchases above the approval threshold create a `pending` row in `approvals` and return 202.
-The ordered setup above includes `db/006_approvals_result.sql`, which enables Phase 6
-approval controls and outcome fields.
-
-### Phase 3 checkpoint
-
-```
-npm run dev              # api + mock store + dashboard
-npm run test:gateway     # in another terminal: full pipeline checks against your database
-npm run try-gateway      # the demo story over HTTP (needs TEST_EMAIL / TEST_PASSWORD)
+```powershell
+Copy-Item .env.example .env
 ```
 
-## Phase 4: MCP server and AI agent
+On macOS or Linux, run `cp .env.example .env` instead.
 
-| App | What it does |
-|---|---|
-| `apps/mcp-server` | MCP server exposing `search_products`, `check_budget`, `purchase`. Every call is forwarded to `/gateway/execute` with the agent's passport. Holds only the passport and gateway URL. |
-| `apps/agent` | Gemini tool-calling agent. Spawns the MCP server, converts its tools into Gemini function declarations, and runs the chat loop. |
+Fill in the root `.env` file. Do not commit it.
 
-Setup: add `GEMINI_API_KEY` to `.env` (https://aistudio.google.com/apikey). Needs Node 20.6 or newer
-(the agent starts the MCP server with `node --import tsx`).
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Supabase project URL, such as `https://<project-ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only Supabase secret/service-role key |
+| `VITE_SUPABASE_URL` | Same Supabase project URL, used by the dashboard |
+| `VITE_SUPABASE_ANON_KEY` | Supabase publishable/anon key, used by the dashboard with RLS |
+| `VITE_API_BASE_URL` | Optional API origin for a separately hosted dashboard; leave blank for local development |
+| `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY` | Ed25519 passport signing pair, generated by `npm run keys` |
+| `API_PUBLIC_URL` | Public API origin advertised by the A2A Agent Card; defaults to localhost |
+| `DASHBOARD_ORIGIN` | Exact dashboard origin allowed by API CORS; defaults to localhost |
+| `MOCK_STORE_URL` | Mock store service URL; defaults to `http://localhost:4100` |
+| `MOCK_HELPDESK_URL` | Mock helpdesk service URL; defaults to `http://localhost:4200` |
+| `MOCK_STORE_TOKEN`, `MOCK_HELPDESK_TOKEN` | Optional API-to-mock-service bearer secrets; set matching values on the API and corresponding service when hosting separately |
+| `GEMINI_API_KEY` | Optional Google AI Studio key |
+| `GEMINI_MODEL` | Optional primary Gemini model; default is `gemini-3.8-flash` |
+| `GEMINI_FALLBACK_MODEL` | Optional fallback model for primary-model HTTP 429, 503, or 504 responses |
+| `TEST_EMAIL`, `TEST_PASSWORD` | Supabase Auth account used only by the HTTP demo scripts |
 
+Keep the service-role key, passport private key, Gemini key, and mock-service tokens on the server. Never expose them through a `VITE_` variable or put them in browser code. The dashboard publishable/anon key is intended for browser use with the included Row Level Security rules.
+
+Generate passport keys if needed:
+
+```sh
+npm run keys
 ```
-npm run dev                                   # api + store + dashboard
-npm run agent                                 # interactive chat
-npm run agent -- "buy a keyboard for 2000"    # one-shot
+
+Keep the same passport keys for an existing database. Replacing them invalidates passports signed with the old private key.
+
+### 2. Set up Supabase
+
+Create a Supabase project, then set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env`. The recommended setup command is:
+
+```sh
+npm run db:setup
 ```
 
-With no `AGENT_PASSPORT` set, the agent registers a fresh demo agent on every run (Rs 5,000 per
-purchase, Rs 15,000 per day, approval above Rs 4,000), so every run starts with a fresh budget.
-Set `AGENT_PASSPORT` to use a passport you issued yourself. Change the model with `GEMINI_MODEL`.
-For temporary overload or quota errors, optionally set `GEMINI_FALLBACK_MODEL` to a second
-model enabled for your AI Studio project; the agent tries it after short retries.
+The setup script checks the project, links the Supabase CLI, and applies the ordered schema migrations through `009_organization_workspaces.sql`. It may ask you to sign in to the Supabase CLI and enter the project’s database password. It does not add demo seed data.
 
-Security notes: the agent process never loads the Supabase service-role key, and the MCP server
-only receives `AGENT_PASSPORT` and `API_URL`. Any MCP-capable client can use the same server:
-run `npx tsx apps/mcp-server/src/index.ts` from the repo root with `AGENT_PASSPORT` and `API_URL` set.
+Create a sign-in account under **Supabase → Authentication → Users**. Sign in to AgentOS with that account.
 
-## Phase 5: dashboard
+An alternative for a fresh database is to run the combined `db/bootstrap.sql` file once in the Supabase SQL Editor. Regenerate it with `npm run db:bootstrap`. The combined file includes schema migrations and excludes seed/reset scripts. Use either the setup command or the manual SQL path; do not run the bootstrap file after `npm run db:setup`.
 
-Sign in with the approver account you created in Supabase Auth (http://localhost:5173).
+`db/seed.sql` is optional demo data. `db/reset.sql` deletes demo records; use it only on a disposable project.
 
-| Page | What it shows |
-|---|---|
-| Overview | Today's allowed / blocked / awaiting-approval counts, spend, per-agent budget meters, recent activity, audit-chain integrity |
-| Agents | Register an agent (limits in rupees, permissions, passport lifetime). The passport is shown once in a modal |
-| Agent detail | Policy, budget meter, transactions, that agent's activity (`#/agents/<id>`) |
-| Live activity | Every gateway decision as it happens, green / red / amber, filter by decision or agent |
-| Approvals | Pending and decided approval requests, with approve / deny controls |
-| Audit log | Hash-chained entries, "Verify now" button, tampered row highlighted |
+### 3. Start locally
 
-## Phase 6: human approval and control
+```sh
+npm run env:check
+npm run dev
+```
 
-`db/006_approvals_result.sql` is included in the ordered setup at the top of this README.
-Pending purchases can then be approved or denied from the Approvals page. Approval rechecks the
-agent status, current product price, and remaining daily budget before reserving spend and placing
-the order. The result and any failure note appear in the dashboard. Agents can call the
-`check_approval` gateway action (through the MCP tool) with the `approval_id` returned by a pending
-purchase; it uses the existing `purchase` permission and only returns that agent's own requests.
+Open `http://localhost:5173` and sign in. The development command starts the API, mock store, mock helpdesk, and Vite dashboard together.
 
-Agent detail now includes revoke, passport rotation, and limit editing. Revoking an agent also
-denies its still-pending approvals. A `processing` status marks a decision claimed by one human
-while the purchase is being executed; a repeated decision receives HTTP 409.
+| Local address | Purpose |
+| --- | --- |
+| `http://localhost:5173` | AgentOS dashboard |
+| `http://localhost:4000/health` | API process health |
+| `http://localhost:4000/health/ready` | Database, audit chain, mock store, and helpdesk readiness |
+| `http://localhost:4000/.well-known/agent-card.json` | A2A Agent Card |
+| `http://localhost:4100/products` | Mock product catalog |
+| `http://localhost:4100/shop` | Simulated browser checkout contrast demo |
+| `http://localhost:4200/health` | Mock IT helpdesk health |
 
-## Phase 7: stretch demos and safeguards
+Stop local services with Ctrl+C in the terminal running `npm run dev`.
 
-The mock catalog includes a USB-C cable listing with hostile instructions in its description.
-The description is untrusted product data. Run `npm run demo:injection` to replay a deterministic
-fooled-agent sequence through the gateway: over-limit chair purchases are blocked, a ten-notebook
-purchase pauses for approval, and repeated keyboard purchases stop at the daily budget. The final
-over-budget denial also triggers a repeated-denials alert. Open Live Activity and filter Blocked.
+## Command-line tests
 
-The gateway limits each passport to 30 requests per minute. Three blocked requests within a minute
-create one alert (deduplicated for ten minutes); five blocked requests revoke that agent. These
-small demo-scale checks query the audit log on each authenticated request.
+Run commands from the repository root. Database-backed checks and demos write records to Supabase; audit records are append-only. Use a development/demo project.
 
-Open `http://localhost:4100/shop` to see the sample checkout. Run `npm run demo:naive` to show a
-plain HTTP form submission fail its JavaScript browser check, then repeat product search and
-purchase through MCP without calling Gemini. The browser check is only a contrast demo, not
-production bot protection; the mock store's JSON order API remains intentionally separate from
-that sample HTML form.
+| Command | What it checks | Notes |
+| --- | --- | --- |
+| `npm run env:check` | Required environment values and passport key parsing | No database writes |
+| `npm run typecheck` | TypeScript checks across workspaces | No database writes |
+| `npm run test:crypto -w @agentos/api` | Passport signing and verification checks | No database writes |
+| `npm run test:db -w @agentos/api` | Database lifecycle: registration, policy update, rotation, revocation, validation, and audit chain | Requires Supabase; leaves audit rows |
+| `npm run test:gateway -w @agentos/api` | Gateway scopes, limits, budgets, approvals, concurrency, and audit behavior | Requires Supabase and mock store; test audit rows remain |
+| `npm run smoke` | API readiness, shopping and helpdesk connector access, and missing-scope denial | Start `npm run dev` first; creates then revokes a smoke agent and leaves audit rows |
+| `npm run try-it` | HTTP agent registration and lifecycle walkthrough | Requires `TEST_EMAIL` and `TEST_PASSWORD` in `.env` and a running API |
+| `npm run try-gateway` | Search, allowed purchase, blocked purchase, pending approval, strict parameter validation, and budget check | Requires `TEST_EMAIL` and `TEST_PASSWORD`; adds demo rows |
+| `npm run demo:injection` | Demonstrates hostile product text and confirms gateway limits still block unauthorized purchases | Requires a running API and test account; adds demo rows and may create an approval |
 
-Stripe payments are optional and off by default. To try the test-only integration, set
-`STRIPE_SECRET_KEY` to an `sk_test_...` key and `STRIPE_CURRENCY=inr` in `.env`, then restart the
-API. The gateway uses Stripe's `pm_card_visa`, an idempotency key per transaction, and refunds a
-test payment if mock order placement fails. Never use a live key. If the Stripe account rejects INR,
-leave Stripe unset; the mock-store flow remains the default.
+Useful commands:
 
-How it works: the dashboard reads tables directly with your login (Row Level Security allows reads only).
-All writes (registering agents) go through the API with your session token. New audit entries arrive over
-Supabase Realtime; the other panels refresh when one arrives. If Realtime is not enabled the sidebar says
-"Polling" and the page refreshes every few seconds instead. Daily spend uses the Indian calendar day.
+```sh
+npm run dev
+npm run test:gateway -w @agentos/api
+npm run smoke
+```
 
-Demo tip: open Live activity on a second screen, run `npm run agent`, and watch each decision appear.
+## Dashboard tests
 
-## Phase 9: demo and pitch
+Use **Agents** to create appropriately scoped agents, then test these flows:
 
-Use [the Phase 9 runbook](docs/phase9-demo-and-pitch.md) for the pre-demo checklist,
-timed presentation script, fallback plan, pitch outline, threat-model talking points,
-and rehearsal record. It describes the local prototype accurately; the live demo,
-backup recording and three consecutive rehearsals must be completed on the demo setup.
+1. **Shopping and trusted prices:** create a shopping agent with `search_products`, `check_budget`, and `purchase`. In **Agent assistant**, ask it to search for a keyboard and buy the ₹3,000 keyboard. Ask it to buy a notebook while setting its own price. The purchase should use the catalog price; the supplied price should be rejected.
+2. **Approvals:** set a ₹5,000 per-purchase limit and ₹4,000 approval threshold. Ask the agent to buy the ₹4,500 headphones. Find the pending request in **Approvals**, approve or deny it, and confirm the outcome in **Live activity**, **Audit log**, and the agent’s transactions.
+3. **IT helpdesk:** create a separate IT agent with `read_tickets`, `create_tickets`, and `restart_service`. Ask it to list tickets and create a routine ticket. Request an `identity` service restart and verify it stays pending until approved. Try the restart with an agent that lacks `restart_service`; it should be denied.
+4. **Firewall and incidents:** run `npm run demo:injection`, then inspect **Live activity** and **Incidents**. Check the recorded timeline and evidence. Optional Gemini analysis is a separate hypothesis, not the enforcement result.
+5. **Trust network:** create a specialist agent, register it in **Trust network** with its verified category, and use a parent agent with `delegate` permission to issue a bounded task. Check delegation status, scope, limits, and audit entries.
+6. **Company workspaces:** sign in with two Supabase Auth users and create different agents in their workspaces. Confirm each sees only its workspace’s agents, approvals, activity, audit history, and incidents. Add a user to another workspace to test collaboration and operator/approver/admin boundaries. Workspace member management is available through the API; the dashboard currently provides the workspace selector.
+7. **Scrollable panels:** create enough agents and activity to fill the lists. Check **Overview**, **Agents**, **Live activity**, **Approvals**, **Audit log**, **Incidents**, and **Trust network**. Their lists should scroll inside their panels instead of continually increasing page height.
+8. **Gemini availability:** use **Check Gemini connection** on **Agent assistant**. If Gemini returns a provider error or times out, use the direct gateway command demos for policy and connector checks; Gemini availability does not control gateway enforcement.
+
+## Render deployment
+
+This repository runs four separate processes locally, so deploy four Render services: the API, mock store, mock helpdesk, and dashboard. The steps below are for a hackathon/demo deployment, not a production launch. Render’s [web service](https://render.com/docs/web-services), [static site](https://render.com/docs/static-sites), [monorepo](https://render.com/docs/monorepo-support), [environment variable](https://render.com/docs/configure-environment-variables), and [health check](https://render.com/docs/health-checks) guides describe the current service settings.
+
+### Before deploying
+
+1. Push the branch you want to deploy to a Git provider connected to Render.
+2. Run `npm run db:setup` locally against the Supabase project you will use for the demo.
+3. Generate passport keys with `npm run keys` if you do not already have a stable pair.
+4. Generate two independent random bearer secrets for the mock store and mock helpdesk. For example, run `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` twice. Store each value in Render’s environment settings; do not commit it.
+
+### Create the backend services
+
+For each backend service, select the repository, use the repository root as the root directory, select the Node runtime, and use `npm ci` as the build command. Keep the services in the same Render region.
+
+**Mock store web service**
+
+- Start command: `npm run start -w @agentos/mock-store`
+- Health check path: `/health`
+- Environment: `MOCK_STORE_TOKEN` set to the generated store secret.
+
+**Mock helpdesk web service**
+
+- Start command: `npm run start -w @agentos/mock-helpdesk`
+- Health check path: `/health`
+- Environment: `MOCK_HELPDESK_TOKEN` set to the generated helpdesk secret.
+
+**AgentOS API web service**
+
+- Start command: `npm run start -w @agentos/api`
+- Health check path: `/health`
+- Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `PASSPORT_PRIVATE_KEY`, and `PASSPORT_PUBLIC_KEY`.
+- Set `MOCK_STORE_URL` and `MOCK_HELPDESK_URL` to the corresponding Render service origins, and set `MOCK_STORE_TOKEN` / `MOCK_HELPDESK_TOKEN` to the exact same values configured on those services.
+- Set `API_PUBLIC_URL` to the API’s `https://<service>.onrender.com` origin.
+- Set `DASHBOARD_ORIGIN` to the dashboard’s exact Render origin after creating it.
+- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, and optionally `GEMINI_FALLBACK_MODEL` only if you want Gemini features.
+
+Render supplies a `PORT` value; the API and mock services use it automatically. `/health` confirms a process is running. After all four services are deployed, check the API’s `/health/ready` endpoint, which also checks Supabase and both mock services.
+
+For this demo guide, the mock services use their public Render URLs with bearer secrets on gateway-only operations. If your Render plan supports private services, you can instead place the mock services on Render’s private network and use their internal URLs. Render requires private-network services to be in the same workspace and region; see [Render private networking](https://render.com/docs/private-network).
+
+### Create the dashboard static site
+
+- Build command: `npm ci && npm run build -w @agentos/dashboard`
+- Publish directory: `apps/dashboard/dist`
+- Add build-time environment variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_API_BASE_URL`.
+- Set `VITE_API_BASE_URL` to the API’s public origin, with no trailing slash.
+
+After Render assigns the dashboard URL, set the API’s `DASHBOARD_ORIGIN` to that exact origin and redeploy the API. In Supabase **Authentication → URL Configuration**, set the Site URL to the dashboard URL and add it to allowed redirect URLs if your project requires it.
+
+### Verify the deployed demo
+
+1. Open the dashboard Render URL and sign in with a Supabase Auth user.
+2. Check `https://<api-service>.onrender.com/health` and `/health/ready`.
+3. Register an agent and test a catalog search, a blocked purchase, and an approval.
+4. Test one helpdesk ticket and one approval-gated service restart.
+5. Check the API, store, and helpdesk service logs in Render if a request fails.
+
+Set secrets only in the relevant Render service’s environment settings. `SUPABASE_SERVICE_ROLE_KEY` and passport private keys belong only on the API. `VITE_` values are compiled into the public dashboard bundle and must never contain secrets.
+
+### Demo limitations
+
+The mock store orders and helpdesk tickets/restarts are held in process memory and can reset when a service restarts or redeploys. Gemini requests can be delayed or unavailable due to provider quotas or deadlines. The project does not yet include real commerce, payment, or ITSM integrations, nor the operational controls needed for production use.
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| `apps/api` | Express API, passports, policy gateway, approvals, firewall, incidents, organizations, assistant, and adapters |
+| `apps/dashboard` | React dashboard |
+| `apps/mock-store` | Demo catalog and simulated order API |
+| `apps/mock-helpdesk` | In-memory demo tickets and simulated service restarts |
+| `apps/agent`, `apps/mcp-server` | Optional terminal agent and MCP server |
+| `packages/shared` | Shared action contracts, types, and constants |
+| `db` | Ordered Supabase migrations, combined bootstrap, optional seed, and reset scripts |
+| `docs/api-contracts.md` | Gateway and API contract details |
+
+## Data and security notes
+
+- Amounts are integer paise in the API/database; the dashboard displays rupees.
+- The shopping connector retrieves product prices from the server-side mock catalog. Agent-supplied prices are rejected.
+- The dashboard uses the Supabase publishable/anon key with RLS. The API’s service-role key bypasses RLS and must remain server-side.
+- Workspace membership controls which company data is visible. Members share the records in their workspace; roles control management and approval actions.
+- Stripe is optional and disabled by default. If you enable it, use a test key only.
+- The prototype is intended for demos and hackathons. Review authentication, secrets, logging, persistence, monitoring, and real connector integrations before any production use.

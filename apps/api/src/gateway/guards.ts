@@ -8,6 +8,7 @@ async function recentCount(agentId: string, decision: string | null, seconds: nu
   let query = supabase.from("audit_log").select("id", { count: "exact", head: true })
     .eq("agent_id", agentId)
     .neq("action", "alert")
+    .neq("action", "firewall_alert")
     .gte("created_at", new Date(Date.now() - seconds * 1000).toISOString());
   if (decision) query = query.eq("decision", decision);
   const { count, error } = await query;
@@ -36,5 +37,9 @@ export async function recordDenialSignals(agentId: string) {
       });
     }
   }
-  if (blocked >= 5) await revokeAgent(agentId, "system");
+  if (blocked >= 5) {
+    const { data: agent, error } = await supabase.from("agents").select("organization_id").eq("id", agentId).maybeSingle();
+    if (error || !agent) throw new Error(`agent workspace lookup failed: ${error?.message ?? "agent missing"}`);
+    await revokeAgent(agentId, agent.organization_id, "system");
+  }
 }

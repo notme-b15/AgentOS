@@ -23,6 +23,32 @@ export async function reserveSpend(
   return (data as string | null) ?? null;
 }
 
+export type MissionReservation = "ok" | "expired" | "quantity" | "budget" | "mismatch";
+
+export async function missionUsage(missionId: string, agentId: string): Promise<{ spent: number; quantity: number }> {
+  const { data, error } = await supabase.rpc("get_mission_usage", { p_mission: missionId, p_agent: agentId });
+  if (error || !data || typeof data.spent !== "number" || typeof data.quantity !== "number") {
+    throw new Error(`get_mission_usage failed: ${error?.message ?? "invalid result"}`);
+  }
+  return data as { spent: number; quantity: number };
+}
+
+/** Atomic cumulative mission spend/quantity reservation; limits are bound to mission_id. */
+export async function reserveMissionUsage(input: {
+  missionId: string; agentId: string; amount: number; quantity: number;
+  budget: number; maxQuantity: number; expiresAt: string;
+}): Promise<MissionReservation> {
+  const { data, error } = await supabase.rpc("reserve_mission_usage", {
+    p_mission: input.missionId, p_agent: input.agentId, p_amount: input.amount,
+    p_quantity: input.quantity, p_budget: input.budget, p_max_quantity: input.maxQuantity,
+    p_expires_at: input.expiresAt,
+  });
+  if (error || typeof data !== "string") {
+    throw new Error(`reserve_mission_usage failed: ${error?.message ?? "no result returned"}`);
+  }
+  return data as MissionReservation;
+}
+
 /** The order failed after we reserved the money: release it. */
 export async function markTransactionFailed(id: string, reason: string) {
   const { error } = await supabase
