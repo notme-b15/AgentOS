@@ -48,7 +48,7 @@ Example@007gmail.com
 ```
 **Password**
 ```sh
-example@123
+example@007
 ```
 
 ## Requirements
