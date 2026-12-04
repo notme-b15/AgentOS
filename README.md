@@ -4,6 +4,10 @@ AgentOS is a demo trust and enforcement layer for AI agents. It gives each agent
 
 This repository is a hackathon and local-development prototype. The shopping catalog, checkout, and IT helpdesk are simulated services. They do not connect to a real store, payment processor, ticketing system, or company infrastructure.
 
+## What the product does
+
+AgentOS lets a person create AI agents with signed identities and bounded permissions, then routes each agent action through a policy gateway. The gateway verifies the agent, checks its allowed actions and limits, and either allows the request, denies it, or holds it for human approval. Allowed requests run through connectors, while decisions and activity are recorded in an auditable log. People manage agents, approvals, incidents, and workspaces in the dashboard. The included shopping and IT helpdesk connectors use simulated services for demonstration.
+
 ## Features
 
 - **Agent identities and passports:** create, update, rotate, and revoke agents. Passports are signed with Ed25519 keys and carry the agent’s current permissions and limits.
@@ -18,6 +22,12 @@ This repository is a hackathon and local-development prototype. The shopping cat
 - **Dashboard assistant:** use Gemini to select gateway actions for the chosen agent. The gateway remains responsible for enforcement.
 - **A2A and MCP adapters:** expose gateway actions to compatible agent clients while retaining passport and gateway checks.
 - **Scrollable dashboard panels:** long lists remain within their own panels rather than continually extending the page.
+
+## AI tools, models, and libraries
+
+- **Gemini API:** powers the optional dashboard assistant and incident-analysis hypotheses. The default model is `gemini-3.8-flash`; `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL` can be configured in `.env`.
+- **ChatGPT and Claude:** used as AI development tools while building and documenting the project; neither is a runtime dependency of AgentOS.
+- **Main libraries and frameworks:** React, Vite, Tailwind CSS, Express, Supabase JS, the Google GenAI SDK, the Model Context Protocol SDK, Zod, and `jose` for JWT and cryptographic support. The project uses TypeScript and Node.js.
 
 ## Deployed URLS
 **Main Dashboard**
