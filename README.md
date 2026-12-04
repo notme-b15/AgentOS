@@ -19,6 +19,38 @@ This repository is a hackathon and local-development prototype. The shopping cat
 - **A2A and MCP adapters:** expose gateway actions to compatible agent clients while retaining passport and gateway checks.
 - **Scrollable dashboard panels:** long lists remain within their own panels rather than continually extending the page.
 
+## Deployed URLS
+**Main Dashboard**
+```sh
+https://agentos-khz0.onrender.com
+```
+**API Service**
+```sh
+https://agentos-api-73kx.onrender.com/health
+```
+**Mock Store**
+```sh
+https://agentos-store.onrender.com/health
+```
+**Help Desk**
+```sh
+https://agentos-helpdesk.onrender.com/health
+```
+**Supabase Check Thorugh API Service**
+```sh
+https://agentos-api-73kx.onrender.com/health/ready
+```
+
+## Test User
+**Email**
+```sh
+Example@007gmail.com
+```
+**Password**
+```sh
+example@123
+```
+
 ## Requirements
 
 - Node.js 20.6 or newer and npm.
