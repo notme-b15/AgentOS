@@ -12,7 +12,8 @@ export function Overview() {
   // Count only agent requests (not lifecycle events like registrations)
   const gateway = events.filter((e) =>
     new Date(e.created_at).getTime() >= since &&
-    ["purchase", "search_products", "check_budget"].includes(e.action));
+    ["purchase", "search_products", "check_budget", "list_tickets", "read_ticket", "create_ticket", "restart_service"]
+      .includes(e.action));
   const count = (d: string) => gateway.filter((e) => e.decision === d).length;
   const totalSpent = Object.values(spent).reduce((n, v) => n + v, 0);
   const pending = approvals.filter((a) => a.status === "pending").length;
@@ -50,7 +51,7 @@ export function Overview() {
         {agents.length === 0 ? (
           <p className="text-sm text-slate-500">No agents yet. Register one on the Agents page.</p>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="scroll-panel grid gap-4 pr-1 md:grid-cols-2">
             {agents.map((a) => (
               <a key={a.id} href={`#/agents/${a.id}`}
                 className="rounded-xl border border-slate-800 bg-slate-900 p-4 hover:border-slate-600">

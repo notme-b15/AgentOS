@@ -54,7 +54,7 @@ export function Incidents() {
         <h2 className="border-b border-slate-800 px-4 py-3 font-semibold">Detected incidents</h2>
         {loading ? <p className="p-4 text-sm text-slate-500">Loading incidents…</p>
           : alerts.length === 0 ? <p className="p-4 text-sm text-slate-500">No firewall or repeated-denial alerts recorded yet.</p>
-            : <ul className="divide-y divide-slate-800">{alerts.map((alert) => <li key={alert.id}>
+            : <ul className="scroll-panel divide-y divide-slate-800">{alerts.map((alert) => <li key={alert.id}>
               <button onClick={() => setSelected(String(alert.id))} className={`w-full px-4 py-3 text-left hover:bg-slate-800/70 ${selected === String(alert.id) ? "bg-slate-800" : ""}`}>
                 <span className="block text-sm font-medium">{alert.reason?.replaceAll("_", " ") ?? "Alert"}</span>
                 <span className="mt-1 block truncate text-xs text-slate-400">{alert.agent_id ? nameOf(alert.agent_id) : "Unknown agent"} · {fmtDateTime(alert.created_at)}</span>
@@ -75,7 +75,7 @@ export function Incidents() {
               {incident.alert.agent_id && <a href={`#/agents/${incident.alert.agent_id}`} className="text-xs text-sky-300 hover:underline">View agent</a>}
             </div>
             <p className="mt-4 text-xs text-slate-500">Evidence window: {fmtDateTime(incident.window.from)} — {fmtDateTime(incident.window.to)}</p>
-            <div className="mt-3 space-y-2">{incident.timeline.map((event) => <article key={event.id} id={`evidence-${event.id}`} className="scroll-mt-8 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <div className="scroll-panel mt-3 space-y-2 pr-1">{incident.timeline.map((event) => <article key={event.id} id={`evidence-${event.id}`} className="scroll-mt-8 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">{event.title}</h3>
                 <span className="font-mono text-xs text-sky-300">{event.source_table} #{event.source_id}</span>

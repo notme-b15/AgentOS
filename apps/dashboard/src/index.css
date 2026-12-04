@@ -5,3 +5,10 @@
   to { background-color: transparent; }
 }
 .flash-in { animation: flash-in 1.4s ease-out; }
+
+.scroll-panel {
+  max-height: min(70vh, 42rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}

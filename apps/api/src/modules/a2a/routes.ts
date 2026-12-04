@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { config } from "../../config";
+import type { ActionEnvelope } from "@agentos/shared";
 import { runPipeline } from "../../gateway/pipeline";
 import { authenticatePassport } from "../credentials/service";
 
@@ -77,7 +78,8 @@ a2aRouter.post("/a2a", async (req, res) => {
     return;
   }
 
-  const outcome = await runPipeline(token, { action: request.action, params: request.params });
+  const envelope: ActionEnvelope = { action: request.action, params: request.params as Record<string, unknown> };
+  const outcome = await runPipeline(token, envelope);
   const responseMessage = {
     kind: "message", messageId: randomUUID(), role: "agent",
     contextId: typeof message.contextId === "string" ? message.contextId : randomUUID(),

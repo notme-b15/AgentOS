@@ -1,4 +1,7 @@
-export const SCOPES = ["search_products", "purchase", "check_budget", "delegate"] as const;
+export const SCOPES = [
+  "search_products", "purchase", "check_budget", "delegate",
+  "read_tickets", "create_tickets", "restart_service",
+] as const;
 export const PRODUCT_CATEGORIES = ["stationery", "computer_accessories", "computers", "furniture"] as const;
 
 export const DENIAL_REASONS = {
@@ -32,6 +35,7 @@ export const DENIAL_REASONS = {
   pending_approval: "Human approval is required before this can run",
   invalid_params: "Request parameters are missing, malformed or not allowed",
   unknown_product: "Product does not exist",
+  unknown_ticket: "IT ticket does not exist",
   internal_error: "Internal error (failed closed)",
 } as const;
 

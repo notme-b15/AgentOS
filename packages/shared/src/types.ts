@@ -15,6 +15,7 @@ export interface PassportClaims {
   mission?: MissionClaims;
   delegation?: DelegationClaims;
   owner: string;
+  organization_id?: string;
   ver: number;                 // must match agents.token_version
   jti?: string;
   iss?: string;
@@ -83,6 +84,7 @@ export interface Policy {
 
 export interface Agent {
   id: string;
+  organization_id: string;
   name: string;
   owner: string;
   status: AgentStatus;

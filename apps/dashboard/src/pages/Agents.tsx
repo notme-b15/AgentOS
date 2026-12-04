@@ -12,11 +12,14 @@ const SCOPES = [
   { id: "check_budget", label: "Check budget" },
   { id: "purchase", label: "Purchase" },
   { id: "delegate", label: "Discover and delegate" },
+  { id: "read_tickets", label: "Read IT tickets" },
+  { id: "create_tickets", label: "Create IT tickets" },
+  { id: "restart_service", label: "Request service restart (approval)" },
 ];
 
 function RegisterForm({ onCreated, onCancel }: { onCreated: (r: RegisterResult) => void; onCancel: () => void }) {
   const [name, setName] = useState("Shopping Agent");
-  const [scopes, setScopes] = useState<string[]>(SCOPES.filter((s) => s.id !== "delegate").map((s) => s.id));
+  const [scopes, setScopes] = useState<string[]>(["search_products", "check_budget", "purchase"]);
   const [cap, setCap] = useState("5000");
   const [daily, setDaily] = useState("15000");
   const [thr, setThr] = useState("4000");
@@ -74,6 +77,7 @@ function RegisterForm({ onCreated, onCancel }: { onCreated: (r: RegisterResult) 
               </label>
             ))}
           </div>
+          <p className="mt-2 text-xs text-slate-500">IT ticket actions do not spend from the purchase budget. Service restart requests always wait for human approval.</p>
         </fieldset>
         <label className="text-sm text-slate-300">Max per purchase (₹)
           <input inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} className={field} />
@@ -126,9 +130,9 @@ export function Agents() {
           onCreated={(r) => { setIssued(r); setShowForm(false); }} />
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
+      <div className="scroll-panel rounded-xl border border-slate-800 bg-slate-900">
         <table className="w-full min-w-[820px] text-left text-sm">
-          <thead className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="sticky top-0 border-b border-slate-800 bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Agent</th><th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Limits</th><th className="px-4 py-3 w-64">Budget</th>

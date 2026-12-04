@@ -22,20 +22,21 @@ function alertIdOrThrow(id: string) {
   return id;
 }
 
-export async function listIncidents() {
+export async function listIncidents(organizationId: string) {
   const { data, error } = await supabase.from("audit_log")
     .select("id, agent_id, action, decision, reason, payload, created_at, hash")
     .in("action", [...ALERT_ACTIONS])
+    .eq("organization_id", organizationId)
     .order("id", { ascending: false }).limit(100);
   if (error) throw new HttpError(500, "db_error", error.message);
   return data ?? [];
 }
 
-export async function getIncident(id: string) {
+export async function getIncident(id: string, organizationId: string) {
   const alertId = alertIdOrThrow(id);
   const { data: alert, error: alertError } = await supabase.from("audit_log")
     .select("id, agent_id, action, decision, reason, payload, created_at, hash, prev_hash")
-    .eq("id", alertId).maybeSingle();
+    .eq("id", alertId).eq("organization_id", organizationId).maybeSingle();
   if (alertError) throw new HttpError(500, "db_error", alertError.message);
   if (!alert || !ALERT_ACTIONS.includes(alert.action as typeof ALERT_ACTIONS[number])) {
     throw new HttpError(404, "incident_not_found");
@@ -47,13 +48,13 @@ export async function getIncident(id: string) {
   const end = new Date(Math.min(Date.now(), detectedAt + 10 * 60_000)).toISOString();
   const [auditRows, approvalRows, transactionRows] = await Promise.all([
     supabase.from("audit_log").select("id, agent_id, action, decision, reason, payload, created_at, hash, prev_hash")
-      .eq("agent_id", alert.agent_id).gte("created_at", start).lte("created_at", end)
+      .eq("agent_id", alert.agent_id).eq("organization_id", organizationId).gte("created_at", start).lte("created_at", end)
       .order("created_at", { ascending: true }).limit(200),
     supabase.from("approvals").select("id, agent_id, action, params, amount, status, note, result, created_at, decided_at")
-      .eq("agent_id", alert.agent_id).gte("created_at", start).lte("created_at", end)
+      .eq("agent_id", alert.agent_id).eq("organization_id", organizationId).gte("created_at", start).lte("created_at", end)
       .order("created_at", { ascending: true }).limit(100),
     supabase.from("transactions").select("id, agent_id, amount, merchant, status, reason, created_at")
-      .eq("agent_id", alert.agent_id).gte("created_at", start).lte("created_at", end)
+      .eq("agent_id", alert.agent_id).eq("organization_id", organizationId).gte("created_at", start).lte("created_at", end)
       .order("created_at", { ascending: true }).limit(100),
   ]);
   const queryError = auditRows.error ?? approvalRows.error ?? transactionRows.error;
@@ -66,6 +67,11 @@ export async function getIncident(id: string) {
       decision: row.decision, action: row.action, reason: row.reason,
       ...(typeof payload.detail === "string" ? { detail: payload.detail } : {}),
       ...(typeof payload.product_id === "string" ? { product_id: payload.product_id } : {}),
+      ...(typeof payload.ticket_id === "string" ? { ticket_id: payload.ticket_id } : {}),
+      ...(typeof payload.title === "string" ? { title: payload.title } : {}),
+      ...(typeof payload.service === "string" ? { service: payload.service } : {}),
+      ...(typeof payload.reason === "string" ? { request_reason: payload.reason } : {}),
+      ...(typeof payload.restart_id === "string" ? { restart_id: payload.restart_id } : {}),
       ...(typeof payload.qty === "number" ? { quantity: payload.qty } : {}),
       ...(typeof payload.amount === "number" ? { amount_paise: payload.amount } : {}),
       ...(typeof payload.approval_id === "string" ? { approval_id: payload.approval_id } : {}),
@@ -75,8 +81,8 @@ export async function getIncident(id: string) {
       ...(payload.firewall && typeof payload.firewall === "object"
         ? { firewall: payload.firewall as Record<string, unknown> } : {}),
     };
-    const product = typeof recorded.product_id === "string" ? ` ${recorded.product_id}` : "";
-    const summary = `${row.decision} ${row.action}${product}${row.reason ? ` (${row.reason})` : ""}`
+    const subject = [recorded.product_id, recorded.ticket_id, recorded.service].find((value) => typeof value === "string");
+    const summary = `${row.decision} ${row.action}${subject ? ` · ${subject}` : ""}${row.reason ? ` (${row.reason})` : ""}`
       + (typeof recorded.detail === "string" ? `: ${recorded.detail}` : "");
     evidence.push({
       id: `audit_log:${row.id}`, source_table: "audit_log", source_id: String(row.id),
@@ -86,17 +92,24 @@ export async function getIncident(id: string) {
   }
   for (const row of approvalRows.data ?? []) {
     const params = (row.params ?? {}) as Record<string, unknown>;
-    const product = typeof params.product_id === "string" ? params.product_id : "unknown product";
+    const subject = typeof params.request_summary === "string" ? params.request_summary
+      : typeof params.product_id === "string" ? params.product_id
+        : typeof params.ticket_id === "string" ? params.ticket_id
+          : typeof params.service === "string" ? `${params.service} service` : `request ${row.action}`;
     const recorded = {
-      status: row.status, action: row.action, product_id: product,
+      status: row.status, action: row.action, subject,
+      ...(typeof params.product_id === "string" ? { product_id: params.product_id } : {}),
+      ...(typeof params.ticket_id === "string" ? { ticket_id: params.ticket_id } : {}),
+      ...(typeof params.service === "string" ? { service: params.service } : {}),
+      ...(typeof params.reason === "string" ? { request_reason: params.reason } : {}),
       quantity: typeof params.qty === "number" ? params.qty : 1,
       amount_paise: row.amount, note: row.note, decided_at: row.decided_at,
       result: row.result,
     };
     evidence.push({
       id: `approvals:${row.id}`, source_table: "approvals", source_id: row.id,
-      occurred_at: row.created_at, title: `Approval ${row.status}: ${product}`,
-      summary: `${row.status} ${row.action} for ${product}${row.amount == null ? "" : ` (${row.amount} paise)`}`
+      occurred_at: row.created_at, title: `Approval ${row.status}: ${subject}`,
+      summary: `${row.status} ${row.action} request: ${subject}${row.amount == null || row.amount === 0 ? "" : ` (${row.amount} paise)`}`
         + (row.note ? `: ${row.note}` : ""),
       recorded,
     });
@@ -153,9 +166,9 @@ const jsonSchema = {
   required: ["summary", "hypotheses"],
 };
 
-export async function analyzeIncident(id: string) {
+export async function analyzeIncident(id: string, organizationId: string) {
   if (!config.GEMINI_API_KEY) throw new HttpError(503, "gemini_not_configured", "Set GEMINI_API_KEY in .env to enable AI analysis");
-  const incident = await getIncident(id);
+  const incident = await getIncident(id, organizationId);
   const triggerEvidenceId = `audit_log:${incident.alert.id}`;
   const boundedRows = incident.timeline.filter((item) => item.id !== triggerEvidenceId).slice(-49);
   const boundedEvidence = [...incident.timeline.filter((item) => item.id === triggerEvidenceId), ...boundedRows]

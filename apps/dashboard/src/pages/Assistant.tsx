@@ -105,7 +105,7 @@ export function Assistant({ owner }: { owner: string }) {
   return <div className="mx-auto flex max-w-5xl flex-col gap-5">
     <header>
       <h1 className="text-2xl font-bold">Agent assistant</h1>
-      <p className="mt-1 text-sm text-slate-400">Use Gemini through your AgentOS agent. Searches, purchases and delegations still pass through the signed policy gateway.</p>
+      <p className="mt-1 text-sm text-slate-400">Use Gemini through your AgentOS agent. Shopping and IT-helpdesk actions still pass through the signed policy gateway.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button onClick={checkGemini} disabled={checkingGemini || !gemini?.gemini_configured}
           className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">
@@ -124,7 +124,7 @@ export function Assistant({ owner }: { owner: string }) {
     </section>}
     {loading ? <p className="text-sm text-slate-400">Loading your active agents…</p> : agents.length === 0 ? <section className={card}>
       <h2 className="font-semibold">No active agents available</h2>
-      <p className="mt-2 text-sm text-slate-400">Register an agent first. To buy products or delegate tasks, enable its Purchase permission. Delegation also needs Discover and delegate.</p>
+      <p className="mt-2 text-sm text-slate-400">Register an agent first, then enable only the permissions it needs for shopping or IT helpdesk work.</p>
       <a href="#/agents" className="mt-4 inline-block rounded-lg bg-sky-600 px-3 py-2 text-sm text-white">Open Agents</a>
     </section> : <>
       <section className={`${card} flex flex-wrap items-center justify-between gap-4`}>
@@ -139,11 +139,11 @@ export function Assistant({ owner }: { owner: string }) {
         </div>
       </section>
 
-      <section className={`${card} flex min-h-[60vh] flex-col`}>
-        <div className="flex-1 space-y-4 overflow-y-auto pb-4">
+      <section className={`${card} flex h-[65vh] min-h-[24rem] max-h-[48rem] flex-col`}>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-4">
           {messages.length === 0 && <div className="mx-auto mt-10 max-w-2xl text-center">
             <h2 className="text-lg font-semibold">What should your agent do?</h2>
-            <p className="mt-2 text-sm text-slate-400">Try: “Find a computer accessories specialist and delegate buying one wireless mouse under ₹2,000.” Or ask it to search the catalog or check the budget.</p>
+            <p className="mt-2 text-sm text-slate-400">Try asking it to find a keyboard, list IT tickets, create a routine helpdesk ticket, or request a service restart for human approval. Available actions depend on this agent’s permissions.</p>
           </div>}
           {messages.map((item, index) => <article key={`${index}-${item.role}`} className={`max-w-3xl rounded-xl px-4 py-3 ${item.role === "user" ? "ml-auto bg-sky-950/70" : "mr-auto bg-slate-950"}`}>
             <p className="whitespace-pre-wrap text-sm leading-6">{item.text}</p>

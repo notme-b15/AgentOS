@@ -70,13 +70,13 @@ export function Network() {
       <button disabled={busy || !agentId || description.trim().length < 10} className="w-fit rounded-lg bg-sky-600 px-4 py-2 text-sm disabled:opacity-50">{busy ? "Saving…" : "Verify and add"}</button>
     </form>
     <section className={box}><h2 className="mb-3 font-semibold">Verified specialists</h2>
-      {loading ? <p className="text-sm text-slate-500">Loading…</p> : profiles.length === 0 ? <p className="text-sm text-slate-500">No specialists registered.</p> : <ul className="divide-y divide-slate-800">{profiles.map((p) => <li key={p.agent_id} className="flex flex-wrap justify-between gap-3 py-3">
+      {loading ? <p className="text-sm text-slate-500">Loading…</p> : profiles.length === 0 ? <p className="text-sm text-slate-500">No specialists registered.</p> : <ul className="scroll-panel divide-y divide-slate-800">{profiles.map((p) => <li key={p.agent_id} className="flex flex-wrap justify-between gap-3 py-3">
         <div><p className="font-medium">{p.display_name} <span className="text-xs text-emerald-300">owner verified</span></p><p className="font-mono text-xs text-slate-500">{p.agent_id} · {p.category.replaceAll("_", " ")} · {fmtDateTime(p.verified_at)}</p><p className="mt-1 text-sm text-slate-400">{p.description}</p></div>
         <button disabled={busy} onClick={() => void remove(p)} className="text-xs text-red-300 hover:underline">Remove</button>
       </li>)}</ul>}
     </section>
     <section className={box}><h2 className="mb-3 font-semibold">Delegations</h2>
-      {loading ? <p className="text-sm text-slate-500">Loading…</p> : delegations.length === 0 ? <p className="text-sm text-slate-500">No delegated tasks yet.</p> : <ul className="divide-y divide-slate-800">{delegations.map((d) => <li key={d.id} className="flex flex-wrap justify-between gap-3 py-3">
+      {loading ? <p className="text-sm text-slate-500">Loading…</p> : delegations.length === 0 ? <p className="text-sm text-slate-500">No delegated tasks yet.</p> : <ul className="scroll-panel divide-y divide-slate-800">{delegations.map((d) => <li key={d.id} className="flex flex-wrap justify-between gap-3 py-3">
         <div><p>{d.parent_name ?? d.parent_agent_id} → {d.specialist_name ?? d.specialist_agent_id} <span className="text-xs text-slate-400">({d.status})</span></p><p className="mt-1 text-sm text-slate-300">{d.task}</p><p className="text-xs text-slate-400">{d.category.replaceAll("_", " ")} · {d.max_quantity} items · ₹{(d.budget / 100).toLocaleString("en-IN")} · {d.scopes.join(", ")}</p><p className="font-mono text-xs text-slate-500">mission {d.mission_id} · expires {fmtDateTime(d.expires_at)}</p></div>
         {d.status === "active" && <button disabled={busy} onClick={() => void revoke(d)} className="text-xs text-red-300 hover:underline">Revoke</button>}
       </li>)}</ul>}

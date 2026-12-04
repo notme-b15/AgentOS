@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
@@ -8,7 +9,9 @@ import type { Product } from "@agentos/shared";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(here, "../../../.env") });
-const PORT = Number(process.env.MOCK_STORE_PORT ?? 4100);
+const PORT = Number(process.env.PORT ?? process.env.MOCK_STORE_PORT ?? 4100);
+const INTERNAL_TOKEN = process.env.MOCK_STORE_TOKEN
+  ?? createHash("sha256").update(process.env.PASSPORT_PRIVATE_KEY ?? "").update("agentos-mock-store").digest("hex");
 
 // Prices in paise. Spread from Rs 500 to Rs 10,000 so every demo case exists.
 export const PRODUCTS: Product[] = [
@@ -46,7 +49,8 @@ app.get("/products/:id", (req, res) => {
 // ---- Orders: the "execute" side effect. The store computes the total itself. ----
 interface Order {
   order_id: string; product_id: string; product_name: string; qty: number;
-  total_paise: number; agent_id: string | null; transaction_id: string | null; created_at: string;
+  total_paise: number; agent_id: string | null; transaction_id: string | null;
+  organization_id: string | null; created_at: string;
 }
 const orders: Order[] = [];
 const browserChallenges = new Map<string, { answer: number; expires: number }>();
@@ -93,15 +97,29 @@ app.post("/shop/orders", (req, res) => {
   const order: Order = {
     order_id: `ord_${randomBytes(4).toString("hex")}`,
     product_id: product.id, product_name: product.name, qty,
-    total_paise: product.price_paise * qty, agent_id: null, transaction_id: null,
+    total_paise: product.price_paise * qty, agent_id: null, transaction_id: null, organization_id: null,
     created_at: new Date().toISOString(),
   };
   orders.push(order);
   res.status(201).json(order);
 });
 
-app.post("/orders", (req, res) => {
+function requireOrganizationGateway(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (req.headers.authorization !== `Bearer ${INTERNAL_TOKEN}`) {
+    return res.status(401).json({ error: "internal_gateway_auth_required" });
+  }
+  const organization = req.header("x-agentos-organization-id");
+  if (!organization || !/^[0-9a-f-]{36}$/i.test(organization)) {
+    return res.status(400).json({ error: "organization_context_required" });
+  }
+  (req as express.Request & { organizationId?: string }).organizationId = organization;
+  next();
+}
+
+app.post("/orders", requireOrganizationGateway, (req, res) => {
   const { product_id, qty, agent_id, transaction_id } = req.body ?? {};
+  const orgId = (req as express.Request & { organizationId?: string }).organizationId;
+  if (req.body?.organization_id !== orgId) return res.status(403).json({ error: "organization_context_mismatch" });
   const product = PRODUCTS.find((p) => p.id === product_id);
   if (!product) return res.status(404).json({ error: "unknown_product" });
   if (!Number.isInteger(qty) || qty < 1 || qty > 10) return res.status(400).json({ error: "invalid_qty" });
@@ -110,12 +128,16 @@ app.post("/orders", (req, res) => {
     product_id: product.id, product_name: product.name, qty,
     total_paise: product.price_paise * qty,
     agent_id: agent_id ?? null, transaction_id: transaction_id ?? null,
+    organization_id: orgId!,
     created_at: new Date().toISOString(),
   };
   orders.push(order);
   res.status(201).json(order);
 });
 
-app.get("/orders", (_req, res) => res.json(orders));
+app.get("/orders", requireOrganizationGateway, (req, res) => {
+  const organization = (req as express.Request & { organizationId?: string }).organizationId;
+  res.json(orders.filter((order) => order.organization_id === organization));
+});
 
-app.listen(PORT, () => console.log(`Mock store listening on http://localhost:${PORT}`));
+app.listen(PORT, "0.0.0.0", () => console.log(`Mock store listening on port ${PORT}`));

@@ -164,6 +164,8 @@ export function AgentDetail({ id }: { id: string }) {
             <div className="mt-2 flex flex-wrap gap-4">{[
               ["search_products", "Search products"], ["check_budget", "Check budget"],
               ["purchase", "Purchase"], ["delegate", "Discover and delegate"],
+              ["read_tickets", "Read IT tickets"], ["create_tickets", "Create IT tickets"],
+              ["restart_service", "Request service restart"],
             ].map(([scope, label]) => <label key={scope} className="flex items-center gap-2 text-xs text-slate-300">
               <input type="checkbox" checked={policyScopes.includes(scope)}
                 onChange={(e) => setPolicyScopes((cur) => e.target.checked ? [...cur, scope] : cur.filter((value) => value !== scope))} />
@@ -197,7 +199,7 @@ export function AgentDetail({ id }: { id: string }) {
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="mb-3 font-semibold">Recent transactions</h2>
           {txs.length === 0 ? <p className="text-sm text-slate-500">No transactions yet.</p> : (
-            <ul className="divide-y divide-slate-800">
+            <ul className="scroll-panel divide-y divide-slate-800">
               {txs.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <span className="shrink-0 font-mono text-xs text-slate-500">{fmtTime(t.created_at)}</span>

@@ -1,5 +1,7 @@
 import { supabase } from "./supabase";
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "");
+
 export class ApiError extends Error {
   constructor(public status: number, public body: any) {
     super(body?.message ?? body?.error ?? `HTTP ${status}`);
@@ -10,13 +12,18 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  const res = await fetch(`/api${path}`, {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const organizationId = data.session?.user.id
+    ? localStorage.getItem(`agentos:workspace:${data.session.user.id}`) : null;
+  if (organizationId && !headers.has("x-agentos-organization-id")) {
+    headers.set("x-agentos-organization-id", organizationId);
+  }
+  const apiPath = API_BASE_URL ? `${API_BASE_URL}${path}` : `/api${path}`;
+  const res = await fetch(apiPath, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init.headers ?? {}),
-    },
+    headers,
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, body);

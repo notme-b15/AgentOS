@@ -46,10 +46,12 @@ Human (dashboard) write calls carry the Supabase Auth JWT.
 | 402 | Test payment failed | `payment_failed` (only when optional Stripe test mode is enabled) |
 | 429 | Rate limited | `rate_limited` (30 requests per passport per minute) |
 | 404 | Unknown product | `unknown_product` |
+| 404 | Unknown IT ticket | `unknown_ticket` |
 | 409 | Delegation conflict | `specialist_unavailable`, `agent_revoked` |
 | 500 | Failed closed | `internal_error` |
 
-Actions: `search_products {query}`, `check_budget {}`, `purchase {product_id, qty?}`, `check_approval {approval_id}`, `discover_specialists {category?}`, and `delegate_task {specialist_agent_id, task, scopes, budget, max_quantity, ttl_seconds}`. Network actions require the passport's `delegate` scope. `check_approval` requires the passport's existing `purchase` scope and only returns approvals owned by that agent.
+Shopping actions: `search_products {query}`, `check_budget {}`, and `purchase {product_id, qty?}`. IT-helpdesk actions: `list_tickets {query?}`, `read_ticket {ticket_id}`, `create_ticket {title, description, priority?}`, and `restart_service {service, reason}`. The IT scopes are `read_tickets`, `create_tickets`, and `restart_service`. Ticket creation executes immediately; a service restart always enters human approval, and the simulated restart is performed only after approval. Network actions `discover_specialists {category?}` and `delegate_task {specialist_agent_id, task, scopes, budget, max_quantity, ttl_seconds}` require `delegate`. `check_approval {approval_id}` requires the passport's existing `purchase` scope and only returns approvals owned by that agent.
+The mock helpdesk service on port 4200 also requires a backend-only `MOCK_HELPDESK_TOKEN`, so agents and browsers cannot bypass the gateway by calling its ticket or restart endpoints directly.
 Params are strict: unknown keys (for example an agent-supplied `amount`) are rejected.
 Every gateway request writes one decision audit entry (allowed, blocked or pending). Three blocked
 requests in one minute also create a deduplicated `alert` audit row; five blocked requests in that

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { asyncHandler } from "../../middleware/errors";
-import { requireHuman, type Human } from "../../middleware/humanAuth";
+import { requireHuman, requireWorkspaceRole, type Human } from "../../middleware/humanAuth";
 import {
   listDelegations, listPrivateSpecialists, registerPrivateSpecialist, removePrivateSpecialist, revokeDelegation,
 } from "./service";
@@ -10,21 +10,22 @@ networkRouter.use(requireHuman);
 const human = (res: { locals: Record<string, unknown> }) => res.locals.human as Human;
 
 networkRouter.get("/specialists", asyncHandler(async (_req, res) => {
-  res.json(await listPrivateSpecialists(human(res).email));
+  res.json(await listPrivateSpecialists(human(res).organizationId));
 }));
 
-networkRouter.post("/specialists", asyncHandler(async (req, res) => {
-  res.status(201).json(await registerPrivateSpecialist(human(res).email, req.body));
+networkRouter.post("/specialists", requireWorkspaceRole("operator"), asyncHandler(async (req, res) => {
+  const actor = human(res);
+  res.status(201).json(await registerPrivateSpecialist(actor.email, actor.organizationId, req.body));
 }));
 
-networkRouter.delete("/specialists/:agentId", asyncHandler(async (req, res) => {
-  res.json(await removePrivateSpecialist(human(res).email, req.params.agentId));
+networkRouter.delete("/specialists/:agentId", requireWorkspaceRole("operator"), asyncHandler(async (req, res) => {
+  res.json(await removePrivateSpecialist(human(res).email, human(res).organizationId, req.params.agentId));
 }));
 
 networkRouter.get("/delegations", asyncHandler(async (_req, res) => {
-  res.json(await listDelegations(human(res).email));
+  res.json(await listDelegations(human(res).organizationId));
 }));
 
-networkRouter.delete("/delegations/:id", asyncHandler(async (req, res) => {
-  res.json(await revokeDelegation(human(res).email, req.params.id));
+networkRouter.delete("/delegations/:id", requireWorkspaceRole("operator"), asyncHandler(async (req, res) => {
+  res.json(await revokeDelegation(human(res).email, human(res).organizationId, req.params.id));
 }));

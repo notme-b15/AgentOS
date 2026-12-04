@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "env:check": "tsx scripts/check-env.ts",
+    "smoke": "tsx scripts/smoke.ts",
     "keys": "tsx scripts/generate-keys.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test:crypto": "tsx scripts/test-crypto.ts",

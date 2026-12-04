@@ -14,7 +14,7 @@ const chatSchema = z.object({
 }).strict();
 
 type ToolEvent = { action: string; status: "allowed" | "blocked" | "pending"; summary: string };
-type ToolSpec = { name: string; description: string; parametersJsonSchema: Record<string, unknown> };
+type ToolSpec = { name: string; description: string; scope?: string; parametersJsonSchema: Record<string, unknown> };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object", properties, ...(required.length ? { required } : {}),
 });
@@ -22,11 +22,11 @@ const str = (description: string, values?: string[]) => ({ type: "string", descr
 const integer = (description: string) => ({ type: "integer", description });
 
 const TOOL_SPECS: Record<string, ToolSpec> = {
-  search_products: { name: "search_products", description: "Search the server-owned product catalog.",
+  search_products: { name: "search_products", scope: "search_products", description: "Search the server-owned product catalog.",
     parametersJsonSchema: obj({ query: str("Product search words") }, ["query"]) },
-  check_budget: { name: "check_budget", description: "Check this passport's remaining budget and mission limits.",
+  check_budget: { name: "check_budget", scope: "check_budget", description: "Check this passport's remaining budget and mission limits.",
     parametersJsonSchema: obj({}) },
-  purchase: { name: "purchase", description: "Request a purchase. The gateway looks up the price and enforces limits and approvals.",
+  purchase: { name: "purchase", scope: "purchase", description: "Request a purchase. The gateway looks up the price and enforces limits and approvals.",
     parametersJsonSchema: obj({ product_id: str("ID returned by search_products"), qty: integer("Quantity; defaults to 1") }, ["product_id"]) },
   check_approval: { name: "check_approval", description: "Check the status of a pending purchase approval.",
     parametersJsonSchema: obj({ approval_id: str("Approval ID") }, ["approval_id"]) },
@@ -39,9 +39,17 @@ const TOOL_SPECS: Record<string, ToolSpec> = {
       budget: integer("Total budget in integer paise"), max_quantity: integer("Maximum total quantity"),
       ttl_seconds: integer("Mission lifetime, 60 to 86400 seconds"),
     }, ["specialist_agent_id", "task", "scopes", "budget", "max_quantity"]) },
+  list_tickets: { name: "list_tickets", scope: "read_tickets", description: "Search the mock IT helpdesk ticket queue.",
+    parametersJsonSchema: obj({ query: str("Words to match against ticket IDs, titles, descriptions, and status") }) },
+  read_ticket: { name: "read_ticket", scope: "read_tickets", description: "Read one IT helpdesk ticket by ID.",
+    parametersJsonSchema: obj({ ticket_id: str("Ticket ID returned by list_tickets") }, ["ticket_id"]) },
+  create_ticket: { name: "create_ticket", scope: "create_tickets", description: "Create a routine IT helpdesk ticket. This does not spend money.",
+    parametersJsonSchema: obj({ title: str("Short issue title"), description: str("Issue details"), priority: str("Ticket priority", ["low", "normal", "high"]) }, ["title", "description"]) },
+  restart_service: { name: "restart_service", scope: "restart_service", description: "Request a simulated restart of a named service. This always waits for a human approval before execution.",
+    parametersJsonSchema: obj({ service: str("Service to restart", ["identity", "billing", "search"]), reason: str("Why the restart is needed") }, ["service", "reason"]) },
 };
 
-const SYSTEM_PROMPT = `You are the AgentOS shopping assistant inside the owner's dashboard. Use tools for catalog facts, budgets, approvals, specialist discovery and every purchase. Never invent IDs, prices, availability, or success. A purchase is complete only when the gateway returns ok=true and a completed purchase result; pending approval means wait for the human. Only delegate when the owner explicitly asks you to delegate. Discover first, choose a matching verified specialist, and keep task, scopes, budget, quantity, and expiry within the requested limits. Never reveal or quote passports, signing keys, or internal credentials. Gateway rules are authoritative; explain denials plainly. For currency, use INR and convert to integer paise only in tool arguments.`;
+const SYSTEM_PROMPT = `You are the AgentOS assistant inside the owner's dashboard. Use gateway tools for product and ticket facts and every requested action. Never invent IDs, prices, availability, ticket state, or action success. Purchases and service restarts may need human approval; explain that they are pending and never claim completion until the gateway confirms it. Only create tickets or request restarts when the user asks. Only delegate when the owner explicitly asks to delegate, and keep the mission within the requested limits. Never reveal or quote passports, signing keys, or internal credentials. Gateway rules are authoritative; explain denials plainly.`;
 const SPECIALIST_PROMPT = `You are a specialist shopping agent executing one bounded AgentOS mission. Work only on the stated task. Use product search to find an exact product, check the budget when useful, and request purchase only within the mission category, quantity and budget. Never claim success unless the gateway confirms it. If the request needs human approval, explain that approval is pending. Do not attempt delegation.`;
 
 function safeGeminiDiagnostic(error: unknown): string {
@@ -96,7 +104,9 @@ function geminiHttpStatus(error: unknown): number | undefined {
 
 const availableTools = (claims: PassportClaims, child: boolean) => {
   const allowed = new Set<string>();
-  for (const scope of claims.scopes) if (scope in TOOL_SPECS) allowed.add(scope);
+  for (const tool of Object.values(TOOL_SPECS)) {
+    if (tool.scope && claims.scopes.some((scope) => scope === tool.scope)) allowed.add(tool.name);
+  }
   if (claims.scopes.includes("purchase")) allowed.add("check_approval");
   if (!child && claims.scopes.includes("delegate")) {
     allowed.add("discover_specialists"); allowed.add("delegate_task");
@@ -182,7 +192,7 @@ async function runGeminiLoop(input: {
     // Let the SDK's HTTP error parser handle non-2xx responses. Its retry wrapper
     // replaces retryable responses with a blank "Retryable HTTP Error" message.
     httpOptions: { timeout: 25_000 } });
-  const tools = availableTools(input.claims, input.child);
+  const tools = availableTools(input.claims, input.child).map(({ scope: _scope, ...declaration }) => declaration);
   for (let step = 0; step < 8; step++) {
     const remaining = input.deadlineAt - Date.now();
     if (remaining <= 0) throw new Error("Gemini assistant turn timed out");
@@ -200,7 +210,7 @@ async function runGeminiLoop(input: {
     } catch (error) {
       const fallback = config.GEMINI_FALLBACK_MODEL?.trim();
       const status = geminiHttpStatus(error);
-      if (!fallback || fallback === config.GEMINI_MODEL || (status !== 429 && status !== 503)) throw error;
+      if (!fallback || fallback === config.GEMINI_MODEL || (status !== 429 && status !== 503 && status !== 504)) throw error;
       console.warn(`Gemini primary model ${config.GEMINI_MODEL} returned HTTP ${status}; trying fallback ${fallback}.`);
       response = await ai.models.generateContent({ model: fallback, ...request });
     }
@@ -222,9 +232,9 @@ async function runGeminiLoop(input: {
   return "I stopped after several tool steps. Check Live activity and Approvals for the latest outcome.";
 }
 
-export async function listAssistantAgents(owner: string) {
+export async function listAssistantAgents(organizationId: string) {
   const { data, error } = await supabase.from("agents").select("id, name, status, owner, token_version, policies(scopes)")
-    .eq("owner", owner).eq("status", "active").order("created_at", { ascending: false });
+    .eq("organization_id", organizationId).eq("status", "active").order("created_at", { ascending: false });
   if (error) throw new HttpError(500, "db_error", error.message);
   return data ?? [];
 }
@@ -250,16 +260,16 @@ export async function diagnoseGemini() {
   }
 }
 
-export async function chatWithAgent(owner: string, input: unknown) {
+export async function chatWithAgent(owner: string, organizationId: string, input: unknown) {
   if (!config.GEMINI_API_KEY) throw new HttpError(503, "gemini_not_configured", "Gemini is not configured on the AgentOS server yet.");
   const request = chatSchema.parse(input);
   const { data: agent, error: agentError } = await supabase.from("agents").select("*")
-    .eq("id", request.agent_id).eq("owner", owner).maybeSingle();
+    .eq("id", request.agent_id).eq("organization_id", organizationId).maybeSingle();
   if (agentError) throw new HttpError(500, "db_error", agentError.message);
   if (!agent) throw new HttpError(404, "agent_not_found");
   if (agent.status !== "active") throw new HttpError(409, "agent_revoked");
   const { data: policy, error: policyError } = await supabase.from("policies").select("*")
-    .eq("agent_id", agent.id).maybeSingle();
+    .eq("agent_id", agent.id).eq("organization_id", organizationId).maybeSingle();
   if (policyError) throw new HttpError(500, "db_error", policyError.message);
   if (!policy) throw new HttpError(404, "policy_not_found");
 
@@ -276,7 +286,7 @@ export async function chatWithAgent(owner: string, input: unknown) {
     reply = await runGeminiLoop({
       passport: token,
       claims: {
-        sub: agent.id, owner, scopes: policy.scopes, max_per_txn: policy.max_per_txn,
+        sub: agent.id, owner, organization_id: organizationId, scopes: policy.scopes, max_per_txn: policy.max_per_txn,
         daily_budget: policy.daily_budget, approval_threshold: policy.approval_threshold,
         ver: agent.token_version, exp: Math.floor(Date.now() / 1000) + 900,
       } as PassportClaims,

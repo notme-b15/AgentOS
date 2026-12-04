@@ -10,12 +10,14 @@ export interface ApprovalRow {
   params: {
     product_id?: string; qty?: number;
     firewall?: { summary?: string; rule?: string; signal_count?: number; window_seconds?: number };
+    request_summary?: string; title?: string; ticket_id?: string; service?: string; reason?: string;
+    [key: string]: any;
   };
   amount: number | null;
   status: "pending" | "processing" | "approved" | "denied";
   decided_by: string | null;
   decided_at: string | null;
-  result: { order_id?: string; transaction_id?: string; [key: string]: unknown } | null;
+  result: { order_id?: string; transaction_id?: string; id?: string; status?: string; [key: string]: unknown } | null;
   note: string | null;
   created_at: string;
 }

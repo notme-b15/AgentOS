@@ -15,11 +15,16 @@ export function Approvals() {
     if (decision === "approved") {
       const approval = approvals.find((item) => item.id === id);
       const agent = approval && agents.find((item) => item.id === approval.agent_id);
+      const isPurchase = approval?.action === "purchase";
+      const actionDescription = approval?.params.request_summary ?? approval?.action ?? "request";
       const amount = approval?.amount == null ? "unknown amount" : formatINR(approval.amount);
       const budget = approval && agent?.policy
         ? ` Current total spend today (all approved purchases): ${formatINR(spent[approval.agent_id] ?? 0)} of ${formatINR(agent.policy.daily_budget)}.`
         : "";
-      if (!window.confirm(`Approve ${amount} for ${agent?.name ?? "this agent"}?${budget} The purchase will execute immediately.`)) return;
+      const prompt = isPurchase
+        ? `Approve ${amount} for ${agent?.name ?? "this agent"}?${budget} The purchase will execute immediately.`
+        : `Approve “${actionDescription}” for ${agent?.name ?? "this agent"}? The action will execute immediately.`;
+      if (!window.confirm(prompt)) return;
     }
     setBusy(id); setError(null);
     try {
@@ -34,15 +39,15 @@ export function Approvals() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-bold">Approvals</h1>
-        <p className="text-sm text-slate-400">This list shows purchases that need your decision. Regular approved purchases appear in the agent’s transaction history. Approved requests execute immediately.</p>
+        <p className="text-sm text-slate-400">Review agent requests that need a human decision. Approved purchases and approved controlled actions execute immediately.</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
-      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
+      <div className="scroll-panel rounded-xl border border-slate-800 bg-slate-900">
         <table className="w-full min-w-[900px] text-left text-sm">
-          <thead className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-500">
+          <thead className="sticky top-0 border-b border-slate-800 bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Requested</th><th className="px-4 py-3">Agent</th>
-              <th className="px-4 py-3">Item</th><th className="px-4 py-3">Amount</th>
+              <th className="px-4 py-3">Request</th><th className="px-4 py-3">Amount</th>
               <th className="px-4 py-3">Current spend today</th><th className="px-4 py-3">Status / outcome</th>
               <th className="px-4 py-3">Decision</th>
             </tr>
@@ -63,18 +68,20 @@ export function Approvals() {
                     {agent && <p className="mt-1 max-w-[140px] truncate font-mono text-[10px] text-slate-500" title={a.agent_id}>{a.agent_id}</p>}
                   </td>
                   <td className="px-4 py-3 text-slate-300">
-                    {a.action} · {a.params.product_id ? productName(a.params.product_id) : "?"}{(a.params.qty ?? 1) > 1 ? ` ×${a.params.qty}` : ""}
+                    {a.params.request_summary ?? `${a.action} · ${a.params.product_id ? productName(a.params.product_id) : a.params.ticket_id ?? a.params.service ?? a.params.title ?? "request"}`}{(a.params.qty ?? 1) > 1 ? ` ×${a.params.qty}` : ""}
+                    {a.params.reason && <p className="mt-1 max-w-xs text-xs text-slate-400">{a.params.reason}</p>}
                     {a.params.firewall?.summary && <p className="mt-1 max-w-xs text-xs text-amber-300">Firewall hold: {a.params.firewall.summary}</p>}
                   </td>
-                  <td className="px-4 py-3 tabular-nums">{a.amount != null ? formatINR(a.amount) : "—"}</td>
+                  <td className="px-4 py-3 tabular-nums">{a.amount != null && a.amount > 0 ? formatINR(a.amount) : "—"}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">
-                    <span>{formatINR(used)} total approved spend</span>
-                    {agent?.policy && <p className="mt-1 text-slate-500">of {formatINR(agent.policy.daily_budget)} daily budget</p>}
+                    {a.action === "purchase" ? <><span>{formatINR(used)} total approved spend</span>
+                      {agent?.policy && <p className="mt-1 text-slate-500">of {formatINR(agent.policy.daily_budget)} daily budget</p>}</>
+                      : <span>Non-purchase action</span>}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={a.status} />
                     {a.note && <p className="mt-1 max-w-xs text-xs text-slate-400">{a.note}</p>}
-                    {a.result?.order_id && <p className="mt-1 text-xs text-emerald-300">Order {a.result.order_id}</p>}
+                    {(a.result?.order_id || a.result?.id) && <p className="mt-1 text-xs text-emerald-300">Completed · {String(a.result.order_id ?? a.result.id)}</p>}
                   </td>
                   <td className="px-4 py-3">
                     {pending ? <div className="flex gap-2">

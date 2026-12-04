@@ -8,14 +8,17 @@ import { supabase } from "../supabase";
 import { authenticatePassport } from "../modules/credentials/service";
 import { audit, type AuditEntry } from "../modules/audit/service";
 import { markTransactionFailed, reserveMissionUsage, reserveSpend, spentToday } from "../modules/ledger/service";
-import { getProduct } from "./store";
 import { checkRateLimit, recordDenialSignals } from "./guards";
 import { assessPurchaseRisk, recordFirewallAlert, type FirewallAssessment } from "./firewall";
 import { delegateTask, discoverSpecialists } from "../modules/network/service";
 import { createTestPayment, refundTestPayment } from "../modules/payments/stripe";
-import {
-  budgetSchema, budgetSummary, placeOrder, purchaseSchema, searchProducts, searchSchema,
-} from "./tools";
+import { budgetSchema, budgetSummary } from "./tools";
+import { resolveConnectorAction } from "./connectors/registry";
+import "./connectors/shopping";
+import type {
+  ConnectorApprovalAction, ConnectorPurchaseAction, ConnectorReadAction, ConnectorWriteAction,
+} from "./connectors/contract";
+import "./connectors/helpdesk";
 
 export interface Outcome { status: number; body: GatewayResponse }
 
@@ -50,10 +53,11 @@ const STATUS: Record<DenialReason, number> = {
   pending_approval: 202,
   invalid_params: 400,
   unknown_product: 404,
+  unknown_ticket: 404,
   internal_error: 500,
 };
 
-interface Ctx { action: string; params: unknown; agentId: string | null; authenticatedAgent?: boolean; delegation?: DelegationClaims }
+interface Ctx { action: string; params: unknown; agentId: string | null; organizationId?: string; authenticatedAgent?: boolean; delegation?: DelegationClaims }
 
 const requestSchema = z.object({
   action: z.string().min(1).max(64),
@@ -153,6 +157,7 @@ export async function runPipeline(token: string, body: unknown): Promise<Outcome
     }
     const claims = auth.claims;
     ctx.agentId = claims.sub;
+    ctx.organizationId = claims.organization_id;
     ctx.authenticatedAgent = true;
     ctx.delegation = claims.delegation;
 
@@ -166,16 +171,23 @@ export async function runPipeline(token: string, body: unknown): Promise<Outcome
 
     // 3
     // Approval lookup is a read attached to the existing purchase permission.
-    const requiredScope = ctx.action === "check_approval" ? "purchase"
-      : ["discover_specialists", "delegate_task"].includes(ctx.action) ? "delegate" : ctx.action;
+    const connectorAction = resolveConnectorAction(ctx.action);
+    const requiredScope = connectorAction?.scope ?? (ctx.action === "check_approval" ? "purchase"
+      : ["discover_specialists", "delegate_task"].includes(ctx.action) ? "delegate" : ctx.action);
     if (!(claims.scopes as string[]).includes(requiredScope)) {
       return deny(ctx, "action_not_permitted", `'${ctx.action}' is not in this passport's scopes`);
     }
 
+    // Connectors own domain schemas and execution. The pipeline still owns identity,
+    // scope, rate, mission, budget, approval, firewall, and audit enforcement.
+    if (connectorAction?.mode === "read" || connectorAction?.mode === "write") {
+      return await handleConnectorRead(ctx, connectorAction);
+    }
+    if (connectorAction?.mode === "approval") return await handleConnectorApproval(ctx, connectorAction);
+    if (connectorAction?.mode === "purchase") return await handlePurchase(ctx, claims, connectorAction);
+
     switch (ctx.action) {
-      case "search_products": return await handleSearch(ctx);
       case "check_budget":    return await handleBudget(ctx, claims);
-      case "purchase":        return await handlePurchase(ctx, claims);
       case "check_approval":  return await handleCheckApproval(ctx, claims);
       case "discover_specialists": return await handleDiscoverSpecialists(ctx, claims);
       case "delegate_task": return await handleDelegateTask(ctx, claims);
@@ -189,11 +201,38 @@ export async function runPipeline(token: string, body: unknown): Promise<Outcome
 
 // ---------- handlers ----------
 
-async function handleSearch(ctx: Ctx): Promise<Outcome> {
-  const p = searchSchema.safeParse(ctx.params);                       // 4
-  if (!p.success) return deny(ctx, "invalid_params", firstIssue(p.error));
-  const result = await searchProducts(p.data.query);                  // 7
-  return allow(ctx, result, { query: p.data.query, count: result.count });
+async function handleConnectorRead(
+  ctx: Ctx, action: ConnectorReadAction | ConnectorWriteAction,
+): Promise<Outcome> {
+  const parsed = action.parse(ctx.params);                            // 4
+  if (!parsed.success) return deny(ctx, "invalid_params", parsed.detail);
+  let result: unknown;
+  try { result = await action.execute(parsed.data, { agentId: ctx.agentId!, organizationId: ctx.organizationId! }); } // 7
+  catch (e) {
+    if (e instanceof HttpError && e.code in DENIAL_REASONS) {
+      return deny(ctx, e.code as DenialReason, e.message);
+    }
+    throw e;
+  }
+  return allow(ctx, result, action.audit(parsed.data, result));
+}
+
+async function handleConnectorApproval(ctx: Ctx, action: ConnectorApprovalAction): Promise<Outcome> {
+  const parsed = action.parse(ctx.params);
+  if (!parsed.success) return deny(ctx, "invalid_params", parsed.detail);
+  const params = { ...action.approvalParams(parsed.data), request_summary: action.summary(parsed.data) };
+  const { data, error } = await supabase.from("approvals")
+    .insert({ agent_id: ctx.agentId, action: ctx.action, params, amount: 0 })
+    .select("id").single();
+  if (error || !data) throw new Error(`approval insert failed: ${error?.message}`);
+  await safeAudit({
+    agentId: ctx.agentId, action: ctx.action, decision: "pending", reason: "pending_approval",
+    payload: { ...action.audit(parsed.data), approval_id: data.id, approval_required: true },
+  });
+  return {
+    status: STATUS.pending_approval,
+    body: { ok: false, reason: "pending_approval", approval_id: data.id, detail: action.summary(parsed.data) },
+  };
 }
 
 async function handleBudget(ctx: Ctx, claims: PassportClaims): Promise<Outcome> {
@@ -221,7 +260,7 @@ async function handleCheckApproval(ctx: Ctx, claims: PassportClaims): Promise<Ou
 async function handleDiscoverSpecialists(ctx: Ctx, claims: PassportClaims): Promise<Outcome> {
   const p = z.object({ category: z.enum(PRODUCT_CATEGORIES).optional() }).strict().safeParse(ctx.params);
   if (!p.success) return deny(ctx, "invalid_params", firstIssue(p.error));
-  const result = await discoverSpecialists(claims.owner, p.data.category);
+  const result = await discoverSpecialists(claims.organization_id!, p.data.category);
   return allow(ctx, result, { category: p.data.category ?? null, count: result.count });
 }
 
@@ -247,17 +286,17 @@ async function handleDelegateTask(ctx: Ctx, claims: PassportClaims): Promise<Out
   }
 }
 
-async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome> {
-  // 4. parameters (strict: the agent cannot supply its own price)
-  const p = purchaseSchema.safeParse(ctx.params);
-  if (!p.success) return deny(ctx, "invalid_params", firstIssue(p.error));
-  const { product_id, qty } = p.data;
-
-  const product = await getProduct(product_id);   // real price, from the store
-  if (!product) return deny(ctx, "unknown_product", `no product '${product_id}'`);
-
-  const total = product.price_paise * qty;
-  const base = { product_id, qty, amount: total, merchant: product.merchant };
+async function handlePurchase(
+  ctx: Ctx, claims: PassportClaims, action: ConnectorPurchaseAction,
+): Promise<Outcome> {
+  // 4. The connector validates input and supplies trusted price/category/resource facts.
+  const parsed = action.parse(ctx.params);
+  if (!parsed.success) return deny(ctx, "invalid_params", parsed.detail);
+  const prepared = await action.prepare(parsed.data);
+  if (!prepared) return deny(ctx, "unknown_product", action.notFoundDetail?.(parsed.data)
+    ?? `no resource for action '${ctx.action}'`);
+  const { quantity: qty, amountPaise: total } = prepared;
+  const base = prepared.audit;
   const firewall = await assessPurchaseRisk(claims.sub);
   if (firewall.outcome === "block") {
     return deny(ctx, "firewall_blocked", firewall.summary, base, firewall);
@@ -269,10 +308,10 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
     if (Date.now() >= mission.expires_at * 1000) {
       return deny(ctx, "mission_expired", "This mission has expired", { ...base, mission_id: mission.id });
     }
-    if (product.category !== mission.category) {
+    if (prepared.category !== mission.category) {
       return deny(ctx, "mission_category_mismatch",
-        `Product category '${product.category}' is outside mission category '${mission.category}'`,
-        { ...base, mission_id: mission.id, category: product.category });
+        `Resource category '${prepared.category}' is outside mission category '${mission.category}'`,
+        { ...base, mission_id: mission.id, category: prepared.category });
     }
   }
 
@@ -325,8 +364,8 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
   if (firewall.outcome === "hold" || total > claims.approval_threshold) {
     const firewallHold = firewall.outcome === "hold";
     const { data, error } = await supabase.from("approvals")
-      .insert({ agent_id: claims.sub, action: "purchase", params: {
-        product_id, qty,
+      .insert({ agent_id: claims.sub, action: ctx.action, params: {
+        ...prepared.approvalParams,
         ...(mission ? { mission: {
           id: mission.id, category: mission.category, expires_at: mission.expires_at,
           budget: mission.budget, max_quantity: mission.max_quantity,
@@ -368,7 +407,7 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
   }
 
   // 6. atomic reservation (guards against two concurrent purchases overspending)
-  const txId = await reserveSpend(claims.sub, total, product.merchant, claims.daily_budget);
+  const txId = await reserveSpend(claims.sub, total, prepared.merchant, claims.daily_budget);
   if (!txId) {
     return deny(ctx, "exceeds_daily_budget",
       "daily budget was used up by a concurrent purchase", { ...base, limit: claims.daily_budget });
@@ -379,7 +418,9 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
   let paymentIntent: { id: string; latest_charge: string | null } | null = null;
   try {
     paymentIntent = await createTestPayment(total, claims.sub, txId);
-    result = await placeOrder(claims.sub, product, qty, txId);
+    result = await action.execute(parsed.data, prepared, {
+      agentId: claims.sub, organizationId: claims.organization_id!, transactionId: txId,
+    });
   } catch (e) {
     if (paymentIntent) await refundTestPayment(paymentIntent.id, txId);
     const paymentFailed = e instanceof Error && e.message.startsWith("stripe payment failed:");
@@ -394,8 +435,9 @@ async function handlePurchase(ctx: Ctx, claims: PassportClaims): Promise<Outcome
   }
 
   // 8. audit
+  const resultRecord = result as Record<string, unknown>;
   return allow(ctx, result, {
-    ...base, transaction_id: txId, order_id: result.order_id,
+    ...base, transaction_id: txId, order_id: resultRecord.order_id,
     ...(paymentIntent ? { payment_intent_id: paymentIntent.id } : {}),
   }, firewall);
 }

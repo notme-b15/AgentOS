@@ -37,5 +37,9 @@ export async function recordDenialSignals(agentId: string) {
       });
     }
   }
-  if (blocked >= 5) await revokeAgent(agentId, "system");
+  if (blocked >= 5) {
+    const { data: agent, error } = await supabase.from("agents").select("organization_id").eq("id", agentId).maybeSingle();
+    if (error || !agent) throw new Error(`agent workspace lookup failed: ${error?.message ?? "agent missing"}`);
+    await revokeAgent(agentId, agent.organization_id, "system");
+  }
 }
